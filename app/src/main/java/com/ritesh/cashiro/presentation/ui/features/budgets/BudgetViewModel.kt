@@ -10,6 +10,9 @@ import com.ritesh.cashiro.data.database.entity.BudgetPeriod
 import com.ritesh.cashiro.data.database.entity.BudgetTrackType
 import com.ritesh.cashiro.data.database.entity.BudgetType
 import com.ritesh.cashiro.data.repository.CurrencyRepository
+import com.ritesh.cashiro.data.repository.SpendingPlanRepository
+import com.ritesh.cashiro.data.preferences.UserPreferencesRepository
+import com.ritesh.cashiro.utils.CurrencyFormatter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +21,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.YearMonth
 import javax.inject.Inject
 import com.ritesh.cashiro.data.currency.CurrencyConversionService
 import kotlinx.coroutines.flow.combine
@@ -31,7 +37,9 @@ class BudgetViewModel @Inject constructor(
     private val budgetRepository: BudgetRepository,
     private val accountBalanceDao: AccountBalanceDao,
     private val currencyRepository: CurrencyRepository,
-    private val currencyConversionService: CurrencyConversionService
+    private val currencyConversionService: CurrencyConversionService,
+    private val spendingPlanRepository: SpendingPlanRepository,
+    private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BudgetUiState())
@@ -42,17 +50,36 @@ class BudgetViewModel @Inject constructor(
 
     private var transactionCollectionJob: kotlinx.coroutines.Job? = null
     private var selectedBudgetCollectionJob: kotlinx.coroutines.Job? = null
+    private var dailyClosuresCollectionJob: kotlinx.coroutines.Job? = null
 
     init {
         loadBudgets()
         loadAccounts()
         observeBaseCurrency()
+        observeTodayClosures()
+        observeHandledRollovers()
     }
 
     private fun observeBaseCurrency() {
         viewModelScope.launch {
             currencyRepository.baseCurrencyCode.collect { currency ->
                 _uiState.update { it.copy(baseCurrency = currency) }
+            }
+        }
+    }
+
+    private fun observeTodayClosures() {
+        viewModelScope.launch {
+            spendingPlanRepository.getClosedBudgetIdsForDate(LocalDate.now()).collect { budgetIds ->
+                _uiState.update { it.copy(closedBudgetIdsToday = budgetIds.toSet()) }
+            }
+        }
+    }
+
+    private fun observeHandledRollovers() {
+        viewModelScope.launch {
+            userPreferencesRepository.handledSpendingPlanRollovers.collect { budgetIds ->
+                _uiState.update { it.copy(handledSpendingPlanRolloverIds = budgetIds) }
             }
         }
     }
@@ -112,7 +139,7 @@ class BudgetViewModel @Inject constructor(
                 _uiState.update { 
                     it.copy(
                         isLoading = false,
-                        error = e.message ?: "Failed to load budgets"
+                        error = e.message ?: "No se pudieron cargar los planes"
                     )
                 }
             }
@@ -191,6 +218,13 @@ class BudgetViewModel @Inject constructor(
                 }.collectLatest { }
             }
         }
+
+        dailyClosuresCollectionJob?.cancel()
+        dailyClosuresCollectionJob = viewModelScope.launch {
+            spendingPlanRepository.getClosuresForBudget(budgetId).collect { closures ->
+                _uiState.update { it.copy(selectedBudgetClosures = closures) }
+            }
+        }
     }
 
     fun clearSelectedBudget() {
@@ -198,11 +232,14 @@ class BudgetViewModel @Inject constructor(
         transactionCollectionJob = null
         selectedBudgetCollectionJob?.cancel()
         selectedBudgetCollectionJob = null
+        dailyClosuresCollectionJob?.cancel()
+        dailyClosuresCollectionJob = null
         _uiState.update { 
             it.copy(
                 selectedBudget = null,
                 categoryLimitsWithSpending = emptyList(),
-                selectedBudgetTransactions = emptyList()
+                selectedBudgetTransactions = emptyList(),
+                selectedBudgetClosures = emptyList()
             )
         }
     }
@@ -217,6 +254,46 @@ class BudgetViewModel @Inject constructor(
                 month = now.monthValue,
                 startDate = now,
                 endDate = now.plusMonths(1).minusDays(1),
+                currency = currency
+            )
+        }
+    }
+
+    fun initNewSpendingPlan(preset: SpendingPlanPreset = SpendingPlanPreset.FIFTEEN_DAYS) {
+        val start = LocalDateTime.now().with(LocalTime.MIN)
+        val end = initialSpendingPlanEndDate(start, preset).with(LocalTime.MAX)
+        viewModelScope.launch {
+            val currency = currencyRepository.baseCurrencyCode.first()
+            _editBudgetState.value = EditBudgetState(
+                name = "Plan de gasto",
+                year = start.year,
+                month = start.monthValue,
+                startDate = start,
+                endDate = end,
+                periodType = BudgetPeriod.CUSTOM,
+                trackType = BudgetTrackType.ALL_TRANSACTIONS,
+                budgetType = BudgetType.SPENDING_PLAN,
+                color = "#2F80ED",
+                currency = currency
+            )
+        }
+    }
+
+    fun initNewSavingsGoal() {
+        val start = LocalDateTime.now().with(LocalTime.MIN)
+        val end = start.plusMonths(3).minusDays(1).with(LocalTime.MAX)
+        viewModelScope.launch {
+            val currency = currencyRepository.baseCurrencyCode.first()
+            _editBudgetState.value = EditBudgetState(
+                name = "Meta de ahorro",
+                year = start.year,
+                month = start.monthValue,
+                startDate = start,
+                endDate = end,
+                periodType = BudgetPeriod.CUSTOM,
+                trackType = BudgetTrackType.ALL_TRANSACTIONS,
+                budgetType = BudgetType.SAVINGS,
+                color = "#00A676",
                 currency = currency
             )
         }
@@ -303,7 +380,51 @@ class BudgetViewModel @Inject constructor(
     }
 
     fun updateBudgetType(budgetType: BudgetType) {
-        _editBudgetState.update { it.copy(budgetType = budgetType) }
+        _editBudgetState.update { state ->
+            when (budgetType) {
+                BudgetType.SAVINGS,
+                BudgetType.SPENDING_PLAN -> state.copy(
+                    budgetType = budgetType,
+                    periodType = BudgetPeriod.CUSTOM,
+                    trackType = BudgetTrackType.ALL_TRANSACTIONS
+                )
+                BudgetType.EXPENSE -> state.copy(budgetType = budgetType)
+            }
+        }
+    }
+
+    fun applySpendingPlanPreset(preset: SpendingPlanPreset) {
+        _editBudgetState.update { state ->
+            val start = state.startDate.with(LocalTime.MIN)
+            val endDate = when (preset) {
+                SpendingPlanPreset.UNTIL_PAYDAY,
+                SpendingPlanPreset.THIS_WEEK,
+                SpendingPlanPreset.FIFTEEN_DAYS,
+                SpendingPlanPreset.END_OF_MONTH -> initialSpendingPlanEndDate(start, preset)
+                SpendingPlanPreset.CUSTOM -> state.endDate
+            }
+
+            state.copy(
+                startDate = start,
+                endDate = endDate.with(LocalTime.MAX),
+                periodType = BudgetPeriod.CUSTOM,
+                year = start.year,
+                month = start.monthValue
+            )
+        }
+    }
+
+    private fun initialSpendingPlanEndDate(
+        startDate: LocalDateTime,
+        preset: SpendingPlanPreset
+    ): LocalDateTime {
+        return when (preset) {
+            SpendingPlanPreset.UNTIL_PAYDAY -> nextPayday(startDate)
+            SpendingPlanPreset.THIS_WEEK -> startDate.plusDays(6)
+            SpendingPlanPreset.FIFTEEN_DAYS,
+            SpendingPlanPreset.CUSTOM -> startDate.plusDays(14)
+            SpendingPlanPreset.END_OF_MONTH -> YearMonth.from(startDate).atEndOfMonth().atTime(LocalTime.MAX)
+        }
     }
 
     fun updateAccountIds(accountIds: List<String>) {
@@ -333,6 +454,17 @@ class BudgetViewModel @Inject constructor(
             BudgetPeriod.YEARLY -> startDate.plusYears(1).minusDays(1)
             BudgetPeriod.CUSTOM -> startDate // User selects end date manually
         }
+    }
+
+    private fun nextPayday(startDate: LocalDateTime): LocalDateTime {
+        val yearMonth = YearMonth.from(startDate)
+        val day = startDate.dayOfMonth
+        val paydayDate = if (day < 15) {
+            startDate.withDayOfMonth(15)
+        } else {
+            yearMonth.atEndOfMonth().atTime(startDate.toLocalTime())
+        }
+        return paydayDate
     }
 
     fun addCategoryLimit(categoryName: String, limitAmount: BigDecimal) {
@@ -368,6 +500,28 @@ class BudgetViewModel @Inject constructor(
             try {
                 val state = _editBudgetState.value
                 val name = state.name.ifBlank { state.getDefaultName() }
+                val availableAmount = calculateAvailableBudgetAmount(state)
+                val effectiveAmount = if (state.amount > BigDecimal.ZERO) {
+                    state.amount
+                } else {
+                    availableAmount
+                }
+
+                if (effectiveAmount <= BigDecimal.ZERO) {
+                    onError("Ingresa un monto para continuar")
+                    return@launch
+                }
+
+                if (state.amount > BigDecimal.ZERO && state.amount > availableAmount) {
+                    val availableText = CurrencyFormatter.formatCurrency(availableAmount, state.currency)
+                    val message = if (state.budgetType == BudgetType.SPENDING_PLAN) {
+                        "El plan excede lo disponible. Disponible actual: $availableText"
+                    } else {
+                        "El presupuesto excede lo disponible: $availableText"
+                    }
+                    onError(message)
+                    return@launch
+                }
                 
                 if (state.budgetId != null) {
                     // Update existing budget
@@ -376,7 +530,7 @@ class BudgetViewModel @Inject constructor(
                         budgetRepository.updateBudget(
                             existingBudget.copy(
                                 name = name,
-                                amount = state.amount,
+                                amount = effectiveAmount,
                                 year = state.startDate.year,
                                 month = state.startDate.monthValue,
                                 startDate = state.startDate,
@@ -404,7 +558,7 @@ class BudgetViewModel @Inject constructor(
                     // Create new budget
                     val budget = BudgetEntity(
                         name = name,
-                        amount = state.amount,
+                        amount = effectiveAmount,
                         year = state.startDate.year,
                         month = state.startDate.monthValue,
                         startDate = state.startDate,
@@ -432,9 +586,69 @@ class BudgetViewModel @Inject constructor(
                 loadBudgets()
                 onSuccess()
             } catch (e: Exception) {
-                onError(e.message ?: "Failed to save budget")
+                onError(e.message ?: "No se pudo guardar el plan")
             }
         }
+    }
+
+    private suspend fun calculateAvailableBudgetAmount(state: EditBudgetState): BigDecimal {
+        val accounts = _uiState.value.allAccounts.filter { account ->
+            val accountId = "${account.bankName}:${account.accountLast4}"
+            (state.accountIds.isEmpty() || accountId in state.accountIds) &&
+                !account.isCreditCard
+        }
+
+        val accountAvailable = accounts.fold(BigDecimal.ZERO) { total, account ->
+            val convertedBalance = if (account.currency == state.currency) {
+                account.balance
+            } else {
+                currencyConversionService.convertAmount(
+                    account.balance,
+                    account.currency,
+                    state.currency
+                ) ?: BigDecimal.ZERO
+            }
+            total + convertedBalance
+        }
+
+        if (state.budgetType != BudgetType.SPENDING_PLAN) {
+            return accountAvailable
+        }
+
+        val today = LocalDate.now()
+        val reservedByOtherPlans = budgetRepository.getAllBudgetsWithSpending().first()
+            .map { it.budget }
+            .filter { budget ->
+                budget.budgetType == BudgetType.SPENDING_PLAN &&
+                    budget.id != state.budgetId &&
+                    !budget.endDate.toLocalDate().isBefore(today) &&
+                    budgetUsesSelectedAccounts(
+                        budgetAccountIds = budget.accountIds,
+                        selectedAccountIds = state.accountIds
+                    )
+            }
+            .fold(BigDecimal.ZERO) { total, budget ->
+                val convertedAmount = if (budget.currency == state.currency) {
+                    budget.amount
+                } else {
+                    currencyConversionService.convertAmount(
+                        budget.amount,
+                        budget.currency,
+                        state.currency
+                    ) ?: BigDecimal.ZERO
+                }
+                total + convertedAmount
+            }
+
+        return (accountAvailable - reservedByOtherPlans).coerceAtLeast(BigDecimal.ZERO)
+    }
+
+    private fun budgetUsesSelectedAccounts(
+        budgetAccountIds: List<String>,
+        selectedAccountIds: List<String>
+    ): Boolean {
+        if (selectedAccountIds.isEmpty() || budgetAccountIds.isEmpty()) return true
+        return budgetAccountIds.any { it in selectedAccountIds }
     }
 
     fun deleteBudget(budgetId: Long, onSuccess: () -> Unit, onError: (String) -> Unit) {
@@ -444,12 +658,136 @@ class BudgetViewModel @Inject constructor(
                 loadBudgets()
                 onSuccess()
             } catch (e: Exception) {
-                onError(e.message ?: "Failed to delete budget")
+                onError(e.message ?: "No se pudo eliminar el plan")
             }
         }
     }
 
     fun clearEditState() {
         _editBudgetState.value = EditBudgetState()
+    }
+
+    fun closeSelectedBudgetDay() {
+        viewModelScope.launch {
+            val selectedBudget = _uiState.value.selectedBudget?.budget ?: return@launch
+            val transactions = _uiState.value.selectedBudgetTransactions
+            spendingPlanRepository.closeDay(
+                budget = selectedBudget,
+                transactions = transactions
+            )
+        }
+    }
+
+    fun closeBudgetDay(budgetId: Long) {
+        viewModelScope.launch {
+            val budget = budgetRepository.getBudgetById(budgetId) ?: return@launch
+            val transactions = budgetRepository.getTransactionsForBudget(budget).first()
+            spendingPlanRepository.closeDay(
+                budget = budget,
+                transactions = transactions
+            )
+        }
+    }
+
+    fun moveSelectedPlanLeftoverToSavings(onSuccess: (String) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val plan = _uiState.value.selectedBudget ?: return@launch onError("No hay plan seleccionado")
+                val leftover = plan.remaining.coerceAtLeast(BigDecimal.ZERO)
+                if (leftover <= BigDecimal.ZERO) {
+                    onError("No hay sobrante para ahorrar")
+                    return@launch
+                }
+                val now = LocalDateTime.now()
+                budgetRepository.insertBudget(
+                    BudgetEntity(
+                        name = "Sobrante de ${plan.budget.name}",
+                        amount = leftover,
+                        year = now.year,
+                        month = now.monthValue,
+                        startDate = now.with(LocalTime.MIN),
+                        endDate = now.plusMonths(3).with(LocalTime.MAX),
+                        periodType = BudgetPeriod.CUSTOM,
+                        trackType = BudgetTrackType.ALL_TRANSACTIONS,
+                        budgetType = BudgetType.SAVINGS,
+                        accountIds = plan.budget.accountIds,
+                        color = "#00A676",
+                        currency = plan.budget.currency
+                    )
+                )
+                userPreferencesRepository.markSpendingPlanRolloverHandled(plan.budget.id)
+                loadBudgets()
+                onSuccess("Sobrante movido a una meta de ahorro")
+            } catch (e: Exception) {
+                onError(e.message ?: "No se pudo mover el sobrante")
+            }
+        }
+    }
+
+    fun useSelectedPlanLeftoverInNextPlan(onSuccess: (String) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val plan = _uiState.value.selectedBudget ?: return@launch onError("No hay plan seleccionado")
+                val leftover = plan.remaining.coerceAtLeast(BigDecimal.ZERO)
+                if (leftover <= BigDecimal.ZERO) {
+                    onError("No hay sobrante para mover")
+                    return@launch
+                }
+                val nextPlan = _uiState.value.budgets
+                    .map { it.budget }
+                    .filter {
+                        it.budgetType == BudgetType.SPENDING_PLAN &&
+                            it.id != plan.budget.id &&
+                            it.currency == plan.budget.currency &&
+                            it.startDate.isAfter(plan.budget.endDate)
+                    }
+                    .minByOrNull { it.startDate }
+
+                if (nextPlan != null) {
+                    budgetRepository.updateBudget(
+                        nextPlan.copy(amount = nextPlan.amount + leftover)
+                    )
+                    userPreferencesRepository.markSpendingPlanRolloverHandled(plan.budget.id)
+                    loadBudgets()
+                    onSuccess("Sobrante agregado al siguiente plan")
+                    return@launch
+                }
+
+                val durationDays = java.time.temporal.ChronoUnit.DAYS
+                    .between(plan.budget.startDate.toLocalDate(), plan.budget.endDate.toLocalDate())
+                    .coerceAtLeast(0) + 1
+                val start = plan.budget.endDate.plusDays(1).with(LocalTime.MIN)
+                val end = start.plusDays(durationDays - 1).with(LocalTime.MAX)
+                budgetRepository.insertBudget(
+                    BudgetEntity(
+                        name = "Siguiente plan",
+                        amount = leftover,
+                        year = start.year,
+                        month = start.monthValue,
+                        startDate = start,
+                        endDate = end,
+                        periodType = BudgetPeriod.CUSTOM,
+                        trackType = BudgetTrackType.ALL_TRANSACTIONS,
+                        budgetType = BudgetType.SPENDING_PLAN,
+                        accountIds = plan.budget.accountIds,
+                        color = plan.budget.color,
+                        currency = plan.budget.currency
+                    )
+                )
+                userPreferencesRepository.markSpendingPlanRolloverHandled(plan.budget.id)
+                loadBudgets()
+                onSuccess("Nuevo plan creado con el sobrante")
+            } catch (e: Exception) {
+                onError(e.message ?: "No se pudo usar el sobrante")
+            }
+        }
+    }
+
+    fun keepSelectedPlanLeftoverAvailable(onSuccess: (String) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            val plan = _uiState.value.selectedBudget ?: return@launch onError("No hay plan seleccionado")
+            userPreferencesRepository.markSpendingPlanRolloverHandled(plan.budget.id)
+            onSuccess("Sobrante dejado como disponible")
+        }
     }
 }

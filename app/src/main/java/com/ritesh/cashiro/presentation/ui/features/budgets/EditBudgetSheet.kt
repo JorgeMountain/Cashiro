@@ -68,7 +68,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,6 +85,7 @@ import com.ritesh.cashiro.data.database.entity.BudgetTrackType
 import com.ritesh.cashiro.data.database.entity.BudgetType
 import com.ritesh.cashiro.data.database.entity.CategoryEntity
 import com.ritesh.cashiro.data.database.entity.SubcategoryEntity
+import com.ritesh.cashiro.data.repository.BudgetWithSpending
 import com.ritesh.cashiro.presentation.common.icons.CategoryMapping
 import com.ritesh.cashiro.presentation.effects.overScrollVertical
 import com.ritesh.cashiro.presentation.ui.components.BrandIcon
@@ -102,9 +107,11 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -114,6 +121,7 @@ fun EditBudgetSheet(
     categories: List<CategoryEntity>,
     subcategoriesMap: Map<Long, List<SubcategoryEntity>> = emptyMap(),
     allAccounts: List<AccountBalanceEntity> = emptyList(),
+    existingBudgets: List<BudgetWithSpending> = emptyList(),
     onAmountChange: (BigDecimal) -> Unit,
     onNameChange: (String) -> Unit,
     onStartDateChange: (LocalDateTime) -> Unit,
@@ -121,6 +129,7 @@ fun EditBudgetSheet(
     onPeriodTypeChange: (BudgetPeriod) -> Unit,
     onTrackTypeChange: (BudgetTrackType) -> Unit,
     onBudgetTypeChange: (BudgetType) -> Unit,
+    onSpendingPlanPresetSelected: (SpendingPlanPreset) -> Unit = {},
     onAccountIdsChange: (List<String>) -> Unit,
     onColorChange: (String) -> Unit,
     onAddCategoryLimit: (String, BigDecimal) -> Unit,
@@ -145,6 +154,31 @@ fun EditBudgetSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val hazeState = remember { HazeState() }
+    val focusManager = LocalFocusManager.current
+    val isSpendingPlan = budgetState.budgetType == BudgetType.SPENDING_PLAN
+    val isSavingsGoal = budgetState.budgetType == BudgetType.SAVINGS
+    val availableAmount = remember(
+        allAccounts,
+        existingBudgets,
+        budgetState.accountIds,
+        budgetState.currency,
+        budgetState.budgetId,
+        budgetState.budgetType
+    ) {
+        calculateAvailableBudgetAmount(
+            allAccounts = allAccounts,
+            selectedAccountIds = budgetState.accountIds,
+            currency = budgetState.currency,
+            existingBudgets = existingBudgets,
+            currentBudgetId = budgetState.budgetId,
+            budgetType = budgetState.budgetType
+        )
+    }
+    val amountWillUseAvailable = budgetState.amount <= BigDecimal.ZERO && availableAmount > BigDecimal.ZERO
+    val amountExceedsAvailable = budgetState.amount > BigDecimal.ZERO &&
+        availableAmount > BigDecimal.ZERO &&
+        budgetState.amount > availableAmount
+    val effectivePreviewAmount = if (amountWillUseAvailable) availableAmount else budgetState.amount
 
     // Date Picker Dialogs
     if (showStartDatePicker) {
@@ -246,7 +280,12 @@ fun EditBudgetSheet(
                     onAmountChange(value.toBigDecimalOrNull() ?: BigDecimal.ZERO)
                     showNumberPad = false
                 },
-                title = if (budgetState.isNewBudget) "Set Budget Amount" else "Update Budget Amount"
+                title = when {
+                    isSavingsGoal && budgetState.isNewBudget -> "Definir meta"
+                    isSavingsGoal -> "Actualizar meta"
+                    budgetState.isNewBudget -> "Definir monto"
+                    else -> "Actualizar monto"
+                }
             )
         }
     }
@@ -277,7 +316,7 @@ fun EditBudgetSheet(
                     editingCategoryLimit = null
                     pendingCategoryName = null
                 },
-                title = "Set Limit for $categoryName"
+                title = "Definir límite para $categoryName"
             )
         }
     }
@@ -358,7 +397,14 @@ fun EditBudgetSheet(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Text(
-                text = if (budgetState.isNewBudget) "Create Budget" else "Edit Budget",
+                text = when {
+                    isSpendingPlan && budgetState.isNewBudget -> "Crear plan de gasto"
+                    isSpendingPlan -> "Editar plan de gasto"
+                    isSavingsGoal && budgetState.isNewBudget -> "Crear meta de ahorro"
+                    isSavingsGoal -> "Editar meta de ahorro"
+                    budgetState.isNewBudget -> "Crear presupuesto"
+                    else -> "Editar presupuesto"
+                },
                 style = MaterialTheme.typography.titleMediumEmphasized,
                 fontWeight = FontWeight.Bold
             )
@@ -366,7 +412,7 @@ fun EditBudgetSheet(
             // Budget Preview Card
             BudgetPreviewCard(
                 name = budgetState.name.ifBlank { budgetState.getDefaultName() },
-                amount = budgetState.amount,
+                amount = effectivePreviewAmount,
                 startDate = budgetState.startDate,
                 endDate = budgetState.endDate,
                 currency = budgetState.currency,
@@ -374,38 +420,43 @@ fun EditBudgetSheet(
                 color = Color(budgetState.color.toColorInt())
             )
 
-            // Periodic Type Selector
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Budget Period",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+            if (isSpendingPlan) {
+                SpendingPlanPresetSection(
+                    onPresetSelected = onSpendingPlanPresetSelected
                 )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    BudgetPeriod.entries.forEachIndexed { index, period ->
-                        SegmentedButton(
-                            selected = budgetState.periodType == period,
-                            onClick = { onPeriodTypeChange(period) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = BudgetPeriod.entries.size),
-                            colors = SegmentedButtonDefaults.colors(
-                                inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                                inactiveBorderColor = Color.Transparent,
-                                activeBorderColor = Color.Transparent
-                            ),
-                            icon = {},
-                            label = { 
-                                Text(
-                                    period.name.lowercase().replaceFirstChar {
-                                        if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString()
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        )
+            } else if (!isSavingsGoal) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Periodo",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        BudgetPeriod.entries.forEachIndexed { index, period ->
+                            SegmentedButton(
+                                selected = budgetState.periodType == period,
+                                onClick = { onPeriodTypeChange(period) },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = BudgetPeriod.entries.size),
+                                colors = SegmentedButtonDefaults.colors(
+                                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    inactiveContentColor = MaterialTheme.colorScheme.onSurface,
+                                    inactiveBorderColor = Color.Transparent,
+                                    activeBorderColor = Color.Transparent
+                                ),
+                                icon = {},
+                                label = { 
+                                    Text(
+                                        period.name.lowercase().replaceFirstChar {
+                                            if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString()
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -422,7 +473,7 @@ fun EditBudgetSheet(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Starts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Inicio", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             text = budgetState.startDate.format(DateTimeFormatter.ofPattern("MMM d, yyyy")),
                             style = MaterialTheme.typography.bodyLarge,
@@ -431,7 +482,7 @@ fun EditBudgetSheet(
                     }
                 }
 
-                if (budgetState.periodType == BudgetPeriod.CUSTOM) {
+                if (budgetState.periodType == BudgetPeriod.CUSTOM || isSpendingPlan || isSavingsGoal) {
                     Surface(
                         onClick = { showEndDatePicker = true },
                         modifier = Modifier.weight(1f),
@@ -439,7 +490,11 @@ fun EditBudgetSheet(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Ends", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (isSavingsGoal) "Fecha límite" else "Termina",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Text(
                                 text = budgetState.endDate.format(DateTimeFormatter.ofPattern("MMM d, yyyy")),
                                 style = MaterialTheme.typography.bodyLarge,
@@ -454,7 +509,7 @@ fun EditBudgetSheet(
                         color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f),
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Ends", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Termina", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = budgetState.endDate.format(DateTimeFormatter.ofPattern("MMM d, yyyy")),
                                 style = MaterialTheme.typography.bodyLarge,
@@ -465,11 +520,12 @@ fun EditBudgetSheet(
                 }
             }
             
-            // Budget Type and Tracking
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            if (!isSavingsGoal && !isSpendingPlan) {
+                // Budget Type and Tracking
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 // Tracking Mode
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
@@ -477,7 +533,7 @@ fun EditBudgetSheet(
                         modifier = Modifier.padding(bottom = 8.dp)
                     ) {
                         Text(
-                            text = "Track",
+                            text = "Incluir",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(start = 4.dp)
@@ -485,7 +541,7 @@ fun EditBudgetSheet(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Rounded.Info,
-                            contentDescription = "Track Info",
+                            contentDescription = "Información de seguimiento",
                             modifier = Modifier
                                 .size(14.dp)
                                 .clickable { showTrackInfoSheet = true },
@@ -503,7 +559,7 @@ fun EditBudgetSheet(
                                 inactiveBorderColor = Color.Transparent,
                                 activeBorderColor = Color.Transparent
                             ),
-                            label = { Text("Added", fontSize = 11.sp) }
+                            label = { Text("Agregadas", fontSize = 11.sp) }
                         )
                         SegmentedButton(
                             selected = budgetState.trackType == BudgetTrackType.ALL_TRANSACTIONS,
@@ -515,7 +571,7 @@ fun EditBudgetSheet(
                                 inactiveBorderColor = Color.Transparent,
                                 activeBorderColor = Color.Transparent
                             ),
-                            label = { Text("All", fontSize = 11.sp) }
+                            label = { Text("Todas", fontSize = 11.sp) }
                         )
                     }
                 }
@@ -527,7 +583,7 @@ fun EditBudgetSheet(
                         modifier = Modifier.padding(bottom = 8.dp)
                     ) {
                         Text(
-                            text = "Type",
+                            text = "Tipo",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(start = 4.dp)
@@ -535,7 +591,7 @@ fun EditBudgetSheet(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Rounded.Info,
-                            contentDescription = "Type Info",
+                            contentDescription = "Información del tipo",
                             modifier = Modifier
                                 .size(14.dp)
                                 .clickable { showTypeInfoSheet = true },
@@ -546,28 +602,41 @@ fun EditBudgetSheet(
                         SegmentedButton(
                             selected = budgetState.budgetType == BudgetType.EXPENSE,
                             onClick = { onBudgetTypeChange(BudgetType.EXPENSE) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                             colors = SegmentedButtonDefaults.colors(
                                 inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                 inactiveContentColor = MaterialTheme.colorScheme.onSurface,
                                 inactiveBorderColor = Color.Transparent,
                                 activeBorderColor = Color.Transparent
                             ),
-                            label = { Text("Expense", fontSize = 11.sp) }
+                            label = { Text("Gasto", fontSize = 11.sp) }
                         )
                         SegmentedButton(
                             selected = budgetState.budgetType == BudgetType.SAVINGS,
                             onClick = { onBudgetTypeChange(BudgetType.SAVINGS) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                             colors = SegmentedButtonDefaults.colors(
                                 inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                 inactiveContentColor = MaterialTheme.colorScheme.onSurface,
                                 inactiveBorderColor = Color.Transparent,
                                 activeBorderColor = Color.Transparent
                             ),
-                            label = { Text("Savings", fontSize = 11.sp) }
+                            label = { Text("Ahorro", fontSize = 11.sp) }
+                        )
+                        SegmentedButton(
+                            selected = budgetState.budgetType == BudgetType.SPENDING_PLAN,
+                            onClick = { onBudgetTypeChange(BudgetType.SPENDING_PLAN) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                            colors = SegmentedButtonDefaults.colors(
+                                inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
+                                inactiveBorderColor = Color.Transparent,
+                                activeBorderColor = Color.Transparent
+                            ),
+                            label = { Text("Plan", fontSize = 11.sp) }
                         )
                     }
+                }
                 }
             }
 
@@ -585,10 +654,10 @@ fun EditBudgetSheet(
                     Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Accounts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("Cuentas", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = if (budgetState.accountIds.isEmpty()) "All Accounts" 
-                                   else "${budgetState.accountIds.size} Accounts Selected",
+                            text = if (budgetState.accountIds.isEmpty()) "Todas las cuentas" 
+                                   else "${budgetState.accountIds.size} cuentas seleccionadas",
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
@@ -619,12 +688,27 @@ fun EditBudgetSheet(
                         Icon(Iconax.Wallet3, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
-                            Text("Amount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = CurrencyFormatter.formatCurrency(budgetState.amount, budgetState.currency),
+                                if (isSavingsGoal) "Monto meta" else "Monto",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = CurrencyFormatter.formatCurrency(effectivePreviewAmount, budgetState.currency),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Bold
                             )
+                            if (amountWillUseAvailable) {
+                                Text(
+                            text = if (isSpendingPlan) {
+                                "Usará el disponible real para planes"
+                            } else {
+                                "Usará todo lo disponible"
+                            },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -656,10 +740,19 @@ fun EditBudgetSheet(
             TextField(
                 value = budgetState.name,
                 onValueChange = onNameChange,
-                label = { Text("Budget Name (optional)", fontWeight = FontWeight.SemiBold) },
+                label = {
+                    Text(
+                        if (isSavingsGoal) "Nombre de la meta (opcional)" else "Nombre (opcional)",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
                 placeholder = { Text(budgetState.getDefaultName()) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = { focusManager.clearFocus() }
+                ),
                 shape = RoundedCornerShape(16.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -670,22 +763,22 @@ fun EditBudgetSheet(
                 leadingIcon = { Icon(Iconax.Edit2, contentDescription = null) }
             )
             
-            // Category Limits Section
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(Spacing.md)) {
+            if (!isSpendingPlan && !isSavingsGoal) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(Spacing.md)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Category Limits",
+                            text = "Límites por categoría",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -699,13 +792,13 @@ fun EditBudgetSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Limit")
+                            Text("Agregar límite")
                         }
                     }
                     
                     if (budgetState.categoryLimits.isEmpty()) {
                         Text(
-                            text = "No category limits set. Add limits to track spending per category.",
+                            text = "No hay límites por categoría. Agrega límites para seguir el gasto por categoría.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = Spacing.sm)
@@ -741,7 +834,32 @@ fun EditBudgetSheet(
                             }
                         }
                     }
+                    }
                 }
+            }
+
+            if (amountExceedsAvailable) {
+                Text(
+                    text = if (isSpendingPlan) {
+                        "El plan excede lo disponible. Disponible actual: ${CurrencyFormatter.formatCurrency(availableAmount, budgetState.currency)}"
+                    } else {
+                        "El presupuesto excede lo disponible: ${CurrencyFormatter.formatCurrency(availableAmount, budgetState.currency)}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else if (amountWillUseAvailable) {
+                Text(
+                    text = if (isSpendingPlan) {
+                        "Si no ingresas un monto, se usará el disponible real: ${CurrencyFormatter.formatCurrency(availableAmount, budgetState.currency)}."
+                    } else {
+                        "Si no ingresas un monto, se usará ${CurrencyFormatter.formatCurrency(availableAmount, budgetState.currency)}."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             
             Spacer(modifier = Modifier.height(80.dp))
@@ -799,11 +917,17 @@ fun EditBudgetSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp),
-                    enabled = budgetState.amount > BigDecimal.ZERO,
+                    enabled = !amountExceedsAvailable &&
+                        (budgetState.amount > BigDecimal.ZERO || amountWillUseAvailable),
                     shapes = ButtonDefaults.shapes()
                 ) {
                     Text(
-                        text = if (budgetState.isNewBudget) "Create Budget" else "Save Changes",
+                        text = when {
+                            isSpendingPlan && budgetState.isNewBudget -> "Crear plan"
+                            isSavingsGoal && budgetState.isNewBudget -> "Crear meta"
+                            budgetState.isNewBudget -> "Crear presupuesto"
+                            else -> "Guardar cambios"
+                        },
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -811,6 +935,120 @@ fun EditBudgetSheet(
             }
         }
     }
+}
+
+@Composable
+private fun SpendingPlanPresetSection(
+    onPresetSelected: (SpendingPlanPreset) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Duración rápida",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                SpendingPlanPresetChip(
+                    label = "Hasta pago",
+                    onClick = { onPresetSelected(SpendingPlanPreset.UNTIL_PAYDAY) },
+                    modifier = Modifier.weight(1f)
+                )
+                SpendingPlanPresetChip(
+                    label = "Esta semana",
+                    onClick = { onPresetSelected(SpendingPlanPreset.THIS_WEEK) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                SpendingPlanPresetChip(
+                    label = "15 días",
+                    onClick = { onPresetSelected(SpendingPlanPreset.FIFTEEN_DAYS) },
+                    modifier = Modifier.weight(1f)
+                )
+                SpendingPlanPresetChip(
+                    label = "Fin de mes",
+                    onClick = { onPresetSelected(SpendingPlanPreset.END_OF_MONTH) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpendingPlanPresetChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+        )
+    }
+}
+
+private fun calculateAvailableBudgetAmount(
+    allAccounts: List<AccountBalanceEntity>,
+    selectedAccountIds: List<String>,
+    currency: String,
+    existingBudgets: List<BudgetWithSpending>,
+    currentBudgetId: Long?,
+    budgetType: BudgetType
+): BigDecimal {
+    val accounts = allAccounts.filter { account ->
+        val accountId = "${account.bankName}:${account.accountLast4}"
+        (selectedAccountIds.isEmpty() || accountId in selectedAccountIds) &&
+            account.currency == currency &&
+            !account.isCreditCard
+    }
+
+    val accountAvailable = accounts.fold(BigDecimal.ZERO) { total, account ->
+        total + account.balance
+    }
+
+    if (budgetType != BudgetType.SPENDING_PLAN) {
+        return accountAvailable
+    }
+
+    val today = LocalDate.now()
+    val reservedByOtherPlans = existingBudgets
+        .map { it.budget }
+        .filter { budget ->
+            budget.budgetType == BudgetType.SPENDING_PLAN &&
+                budget.id != currentBudgetId &&
+                !budget.endDate.toLocalDate().isBefore(today) &&
+                budget.currency == currency &&
+                budgetUsesSelectedAccounts(
+                    budgetAccountIds = budget.accountIds,
+                    selectedAccountIds = selectedAccountIds
+                )
+        }
+        .fold(BigDecimal.ZERO) { total, budget ->
+            total + budget.amount
+        }
+
+    return (accountAvailable - reservedByOtherPlans).coerceAtLeast(BigDecimal.ZERO)
+}
+
+private fun budgetUsesSelectedAccounts(
+    budgetAccountIds: List<String>,
+    selectedAccountIds: List<String>
+): Boolean {
+    if (selectedAccountIds.isEmpty() || budgetAccountIds.isEmpty()) return true
+    return budgetAccountIds.any { it in selectedAccountIds }
 }
 
 @Composable
@@ -890,8 +1128,19 @@ private fun BudgetPreviewCard(
     color: Color
 ) {
     val isSavings = budgetType == BudgetType.SAVINGS
-    val daysRemaining = java.time.Duration.between(LocalDateTime.now(), endDate).toDays().coerceAtLeast(0)
-    val dailyBudget = if (daysRemaining > 0) amount.divide(BigDecimal.valueOf(daysRemaining.coerceAtLeast(1)), 2, java.math.RoundingMode.HALF_UP) else BigDecimal.ZERO
+    val isSpendingPlan = budgetType == BudgetType.SPENDING_PLAN
+    val today = LocalDateTime.now().toLocalDate()
+    val endDay = endDate.toLocalDate()
+    val daysRemaining = if (today.isAfter(endDay)) {
+        0
+    } else {
+        (ChronoUnit.DAYS.between(today, endDay) + 1).toInt().coerceAtLeast(1)
+    }
+    val dailyBudget = if (daysRemaining > 0) {
+        amount.divide(BigDecimal.valueOf(daysRemaining.coerceAtLeast(1).toLong()), 2, java.math.RoundingMode.HALF_UP)
+    } else {
+        BigDecimal.ZERO
+    }
 
     BudgetAnimatedGradientMeshCard(
         budgetColor = color
@@ -955,7 +1204,11 @@ private fun BudgetPreviewCard(
             ) {
                 Column {
                     Text(
-                        text = if (isSavings) "DAILY GOAL REMAINING" else "DAILY BUDGET LEFT",
+                        text = when {
+                            isSavings -> "AHORRO DIARIO"
+                            isSpendingPlan -> "PUEDES GASTAR AL DÍA"
+                            else -> "DISPONIBLE DIARIO"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 0.5.sp,
                             fontWeight = FontWeight.Medium
@@ -974,7 +1227,7 @@ private fun BudgetPreviewCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = if (isSavings) "SAVED / GOAL" else "SPEND / LIMIT",
+                        text = if (isSavings) "AHORRADO / META" else "GASTADO / LÍMITE",
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 0.5.sp,
                             fontWeight = FontWeight.Medium
@@ -984,7 +1237,7 @@ private fun BudgetPreviewCard(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = CurrencyFormatter.formatCurrency(BigDecimal.ZERO, currency).replace(".00", ""),
+                            text = CurrencyFormatter.formatCurrency(BigDecimal.ZERO, currency),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -998,7 +1251,7 @@ private fun BudgetPreviewCard(
                         )
 
                         Text(
-                            text = CurrencyFormatter.formatCurrency(amount, currency).replace(".00", ""),
+                            text = CurrencyFormatter.formatCurrency(amount, currency),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -1030,7 +1283,7 @@ private fun BudgetPreviewCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "$daysRemaining Days remaining",
+                text = "$daysRemaining días restantes",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                 modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -1054,7 +1307,7 @@ private fun AccountMultiSelectionSheet(
                 .padding(bottom = Spacing.xl)
         ) {
             Text(
-                text = "Link Accounts",
+                text = "Vincular cuentas",
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
                 fontWeight = FontWeight.Bold,
@@ -1081,7 +1334,7 @@ private fun AccountMultiSelectionSheet(
                             Icon(Icons.Rounded.AccountBalance, contentDescription = null)
                             Spacer(modifier = Modifier.width(16.dp))
                             Text(
-                                "All Accounts",
+                                "Todas las cuentas",
                                 modifier = Modifier.weight(1f),
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1137,7 +1390,7 @@ private fun AccountMultiSelectionSheet(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    "Ending in ${account.accountLast4}",
+                                    "Terminada en ${account.accountLast4}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1184,7 +1437,7 @@ private fun AccountMultiSelectionSheet(
                     .padding(Spacing.md)
                     .height(56.dp)
             ) {
-                Text("Done")
+                Text("Listo")
             }
         }
     }

@@ -22,6 +22,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
 /**
  * Shared processor for SMS transactions. Used by both SmsBroadcastReceiver
@@ -238,6 +239,7 @@ class SmsTransactionProcessor @Inject constructor(
                 when {
                     card.cardType == CardType.CREDIT -> parsedTransaction.accountLast4
                     card.cardType == CardType.DEBIT && card.accountLast4 != null -> card.accountLast4
+                    card.cardType == CardType.DEBIT -> findLikelyBankAccount(parsedTransaction.bankName)
                     else -> null
                 }
             }
@@ -246,6 +248,15 @@ class SmsTransactionProcessor @Inject constructor(
         }
 
         if (targetAccountLast4 != null) {
+            if (entity.accountNumber != targetAccountLast4) {
+                transactionRepository.updateTransaction(
+                    entity.copy(
+                        id = rowId,
+                        accountNumber = targetAccountLast4
+                    )
+                )
+            }
+
             val isCreditCard = (parsedTransaction.type.toEntityType() == TransactionType.CREDIT) ||
                     parsedTransaction.accountLast4?.let {
                         cardRepository.getCard(parsedTransaction.bankName, it)?.cardType
@@ -287,21 +298,40 @@ class SmsTransactionProcessor @Inject constructor(
                 }
             }
 
-            val balanceEntity = AccountBalanceEntity(
-                bankName = parsedTransaction.bankName,
-                accountLast4 = targetAccountLast4,
-                balance = newBalance,
-                timestamp = entity.dateTime,
-                transactionId = if (rowId != -1L) rowId else null,
-                creditLimit = existingAccount?.creditLimit,
-                isCreditCard = isCreditCard || (existingAccount?.isCreditCard ?: false),
-                smsSource = parsedTransaction.smsBody.take(500),
-                sourceType = "TRANSACTION",
-                currency = parsedTransaction.currency
-            )
+            val shouldSaveBalance = parsedTransaction.balance != null ||
+                parsedTransaction.creditLimit != null ||
+                newBalance != BigDecimal.ZERO ||
+                existingAccount != null
 
-            accountBalanceRepository.insertBalance(balanceEntity)
-            Log.d(TAG, "Saved balance update for ${parsedTransaction.bankName} **$targetAccountLast4")
+            if (shouldSaveBalance) {
+                val balanceEntity = AccountBalanceEntity(
+                    bankName = parsedTransaction.bankName,
+                    accountLast4 = targetAccountLast4,
+                    balance = newBalance,
+                    timestamp = entity.dateTime,
+                    transactionId = if (rowId != -1L) rowId else null,
+                    creditLimit = existingAccount?.creditLimit,
+                    isCreditCard = isCreditCard || (existingAccount?.isCreditCard ?: false),
+                    smsSource = parsedTransaction.smsBody.take(500),
+                    sourceType = "TRANSACTION",
+                    currency = parsedTransaction.currency
+                )
+
+                accountBalanceRepository.insertBalance(balanceEntity)
+                Log.d(TAG, "Saved balance update for ${parsedTransaction.bankName} **$targetAccountLast4")
+            }
         }
+    }
+
+    private suspend fun findLikelyBankAccount(bankName: String): String? {
+        return accountBalanceRepository.getAllLatestBalances()
+            .first()
+            .filter { account ->
+                account.bankName.equals(bankName, ignoreCase = true) &&
+                    !account.isCreditCard &&
+                    account.balance > BigDecimal.ZERO
+            }
+            .maxByOrNull { it.timestamp }
+            ?.accountLast4
     }
 }

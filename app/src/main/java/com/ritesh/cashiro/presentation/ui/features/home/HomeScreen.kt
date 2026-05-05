@@ -48,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -93,10 +94,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.ritesh.cashiro.R
+import com.ritesh.cashiro.data.database.entity.BudgetType
 import com.ritesh.cashiro.data.database.entity.CategoryEntity
 import com.ritesh.cashiro.data.database.entity.SubcategoryEntity
 import com.ritesh.cashiro.data.database.entity.SubscriptionEntity
+import com.ritesh.cashiro.data.database.entity.TransactionEntity
 import com.ritesh.cashiro.data.preferences.HomeWidget
+import com.ritesh.cashiro.data.repository.BudgetWithSpending
 import com.ritesh.cashiro.presentation.effects.overScrollVertical
 import com.ritesh.cashiro.presentation.effects.rememberOverscrollFlingBehavior
 import com.ritesh.cashiro.presentation.navigation.AccountDetail
@@ -119,7 +123,6 @@ import com.ritesh.cashiro.presentation.ui.components.SubscriptionIconsStack
 import com.ritesh.cashiro.presentation.ui.components.TransactionItem
 import com.ritesh.cashiro.presentation.ui.components.toShape
 import com.ritesh.cashiro.presentation.ui.features.settings.appearance.ThemeViewModel
-import com.ritesh.cashiro.presentation.ui.icons.AiCommentary
 import com.ritesh.cashiro.presentation.ui.icons.Convertshape2
 import com.ritesh.cashiro.presentation.ui.icons.Gallery
 import com.ritesh.cashiro.presentation.ui.icons.Iconax
@@ -144,6 +147,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -156,11 +160,11 @@ fun SharedTransitionScope.HomeScreen(
     themeViewModel: ThemeViewModel = hiltViewModel(),
     navController: NavController,
     onNavigateToSettings: () -> Unit = {},
-    onNavigateToChat: () -> Unit = {},
     onNavigateToTransactions: () -> Unit = {},
     onNavigateToTransactionsWithSearch: () -> Unit = {},
     onNavigateToSubscriptions: () -> Unit = {},
     onNavigateToBudgets: (Long?) -> Unit = {},
+    onNavigateToSpendingPlan: (Long?) -> Unit = {},
     onNavigateToBudgetHistory: (Long) -> Unit = {},
     onTransactionClick: (Long, String) -> Unit = { _, _ -> },
     onFullResyncClick: () -> Unit = {},
@@ -191,7 +195,7 @@ fun SharedTransitionScope.HomeScreen(
             (context as? Activity)?.finish()
         } else {
             lastBackPressTime = currentTime
-            Toast.makeText(context, "Press back again to close the app", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Presiona atrás otra vez para cerrar la app", Toast.LENGTH_SHORT).show()
         }
     }
     val scope = rememberCoroutineScope()
@@ -237,8 +241,8 @@ fun SharedTransitionScope.HomeScreen(
             scope.launch {
                 val result =
                     snackbarHostState.showSnackbar(
-                        message = "Transaction deleted",
-                        actionLabel = "Undo",
+                        message = "Transacción eliminada",
+                        actionLabel = "Deshacer",
                         duration = SnackbarDuration.Short
                     )
                 if (result == SnackbarResult.ActionPerformed) {
@@ -442,6 +446,36 @@ fun SharedTransitionScope.HomeScreen(
                                     )
                                 }
                             }
+                            HomeWidget.REAL_AVAILABLE -> {
+                                item(key = "real_available") {
+                                    RealAvailableCard(
+                                        uiState = uiState,
+                                        blurEffects = blurEffects && uiState.showBannerImage,
+                                        hazeState = hazeStateBanner,
+                                        modifier = Modifier.padding(
+                                            start = Dimensions.Padding.content,
+                                            end = Dimensions.Padding.content,
+                                        )
+                                    )
+                                }
+                            }
+                            HomeWidget.SPENDING_PLAN -> {
+                                uiState.activeSpendingPlan?.let { spendingPlan ->
+                                    item(key = "spending_plan") {
+                                        SpendingPlanHomeCard(
+                                            budgetWithSpending = spendingPlan,
+                                            transactions = uiState.activeSpendingPlanTransactions,
+                                            onClick = { onNavigateToSpendingPlan(spendingPlan.budget.id) },
+                                            blurEffects = blurEffects && uiState.showBannerImage,
+                                            hazeState = hazeStateBanner,
+                                            modifier = Modifier.padding(
+                                                start = Dimensions.Padding.content,
+                                                end = Dimensions.Padding.content,
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                             HomeWidget.TRANSACTION_HEATMAP -> {
                                 item(key = "transaction_heatmap") {
                                     HeatmapWidget(
@@ -452,11 +486,13 @@ fun SharedTransitionScope.HomeScreen(
                                 }
                             }
                             HomeWidget.BUDGET_CAROUSEL -> {
-                                if (uiState.activeBudgets.isNotEmpty()) {
+                                val budgetCarouselItems = uiState.activeBudgets
+                                    .filter { it.budget.budgetType != BudgetType.SPENDING_PLAN }
+                                if (budgetCarouselItems.isNotEmpty()) {
                                     item(key = "budget_carousel") {
                                         var lastBudgetClickTime by remember { mutableLongStateOf(0L) }
                                         BudgetCarousel(
-                                            budgets = uiState.activeBudgets,
+                                            budgets = budgetCarouselItems,
                                             onBudgetClick = {
                                                 val currentTime = System.currentTimeMillis()
                                                 if (currentTime - lastBudgetClickTime > 500) {
@@ -581,7 +617,7 @@ fun SharedTransitionScope.HomeScreen(
                                         ) {
                                             Column {
                                                 SectionHeader(
-                                                    title = "Recent",
+                                    title = "Recientes",
                                                     action = {
                                                         Row(
                                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -614,12 +650,12 @@ fun SharedTransitionScope.HomeScreen(
                                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                                     Icon(
                                                                         imageVector = Iconax.Search,
-                                                                        contentDescription = "Search transactions",
+                                                            contentDescription = "Buscar transacciones",
                                                                         modifier = Modifier.size(Dimensions.Icon.small),
                                                                         tint = MaterialTheme.colorScheme.primary
                                                                     )
                                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                                    Text("Search")
+                                                    Text("Buscar")
                                                                 }
 
                                                             }
@@ -657,7 +693,7 @@ fun SharedTransitionScope.HomeScreen(
                                                             )
                                                             Spacer(modifier = Modifier.height(Spacing.md))
                                                             Text(
-                                                                text = "No transactions yet",
+                                                text = "Sin transacciones todavía",
                                                                 style = MaterialTheme.typography.bodyLarge,
                                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                                             )
@@ -753,7 +789,7 @@ fun SharedTransitionScope.HomeScreen(
                                                 contentPadding = PaddingValues(0.dp)
                                             ) {
                                                 Text(
-                                                    text = "View All",
+                                    text = "Ver todo",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     lineHeight = MaterialTheme.typography.bodySmall.lineHeight,
                                                     modifier = Modifier.padding(horizontal = Spacing.md)
@@ -787,7 +823,7 @@ fun SharedTransitionScope.HomeScreen(
                             .padding(horizontal = 16.dp),
                     ) {
                         Text(
-                            text = "More Options",
+                            text = "Más opciones",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
@@ -798,7 +834,7 @@ fun SharedTransitionScope.HomeScreen(
 
                         // Edit Widgets Option
                         ListItem(
-                            headline = { Text("Edit Widgets") },
+                            headline = { Text("Editar widgets") },
                             leading = {
                                 Icon(
                                     imageVector = Iconax.Convertshape2,
@@ -814,7 +850,7 @@ fun SharedTransitionScope.HomeScreen(
 
                         // Settings Option
                         ListItem(
-                            headline = { Text("Settings") },
+                            headline = { Text("Ajustes") },
                             leading = {
                                 Icon(
                                     imageVector = Iconax.Setting2,
@@ -828,32 +864,16 @@ fun SharedTransitionScope.HomeScreen(
                             shape = ListItemPosition.Middle.toShape()
                         )
 
-                        // Ask AI Option
-                        ListItem(
-                            headline = { Text("Ask AI") },
-                            leading = {
-                                Icon(
-                                    imageVector = Iconax.AiCommentary,
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                showMoreBottomSheet = false
-                                onNavigateToChat()
-                            },
-                            shape = ListItemPosition.Middle.toShape()
-                        )
-
                         // Sync SMS Option
                         ListItem(
-                            headline = { Text("Sync SMS") },
+                            headline = { Text("Sincronizar SMS") },
                             leading = {
                                 Icon(
                                     imageVector = Iconax.RefreshCircle,
                                     contentDescription = null,
                                 )
                             },
-                            supporting = { Text("Long press for full resync") },
+                            supporting = { Text("Mantén presionado para resincronizar todo") },
                             modifier = Modifier.pointerInput(Unit) {
                                 detectTapGestures(
                                     onTap = {
@@ -875,7 +895,7 @@ fun SharedTransitionScope.HomeScreen(
 
                         // Banner Image Toggle
                         PreferenceSwitch(
-                            title = "Show Banner Image",
+                            title = "Mostrar imagen de banner",
                             leadingIcon = {
                                 Icon(
                                     imageVector = Iconax.Gallery,
@@ -953,7 +973,7 @@ private fun BreakdownDialog(
             ) {
                 // Title
                 Text(
-                    text = "Calculation Breakdown",
+                    text = "Detalle del cálculo",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -967,13 +987,13 @@ private fun BreakdownDialog(
                 )
 
                 BreakdownRow(
-                    label = "Income",
+                    label = "Ingresos",
                     amount = currentMonthIncome,
                     isIncome = true
                 )
 
                 BreakdownRow(
-                    label = "Expenses",
+                    label = "Gastos",
                     amount = currentMonthExpenses,
                     isIncome = false
                 )
@@ -981,7 +1001,7 @@ private fun BreakdownDialog(
                 HorizontalDivider()
 
                 BreakdownRow(
-                    label = "Net Balance",
+                    label = "Saldo neto",
                     amount = currentMonthTotal,
                     isIncome = currentMonthTotal >= BigDecimal.ZERO,
                     isBold = true
@@ -998,13 +1018,13 @@ private fun BreakdownDialog(
                 )
 
                 BreakdownRow(
-                    label = "Income",
+                    label = "Ingresos",
                     amount = lastMonthIncome,
                     isIncome = true
                 )
 
                 BreakdownRow(
-                    label = "Expenses",
+                    label = "Gastos",
                     amount = lastMonthExpenses,
                     isIncome = false
                 )
@@ -1012,7 +1032,7 @@ private fun BreakdownDialog(
                 HorizontalDivider()
 
                 BreakdownRow(
-                    label = "Net Balance",
+                    label = "Saldo neto",
                     amount = lastMonthTotal,
                     isIncome = lastMonthTotal >= BigDecimal.ZERO,
                     isBold = true
@@ -1028,8 +1048,8 @@ private fun BreakdownDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Formula: Income - Expenses = Net Balance\n" +
-                                    "Green (+) = Savings | Red (-) = Overspending",
+                        text = "Fórmula: ingresos - gastos = saldo neto\n" +
+                                    "Verde (+) = ahorro | Rojo (-) = exceso",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(Spacing.sm),
@@ -1041,7 +1061,7 @@ private fun BreakdownDialog(
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.align(Alignment.End)
-                ) { Text("Close") }
+                ) { Text("Cerrar") }
             }
         }
     }
@@ -1072,6 +1092,361 @@ private fun BreakdownRow(
                 }
         )
     }
+}
+
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+private fun RealAvailableCard(
+    uiState: HomeUiState,
+    blurEffects: Boolean,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState = remember { HazeState() }
+) {
+    val commitments = uiState.realAvailableReservedPlans +
+        uiState.realAvailableReservedSavingsGoals +
+        uiState.realAvailableUpcomingSubscriptions
+    val statusColor = if (uiState.realAvailableMoney >= BigDecimal.ZERO) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.error
+    }
+    val statusText = if (uiState.realAvailableMoney >= BigDecimal.ZERO) {
+        "Disponible"
+    } else {
+        "Corto"
+    }
+    val progress = if (uiState.realAvailableBalance > BigDecimal.ZERO) {
+        commitments
+            .divide(uiState.realAvailableBalance, 4, RoundingMode.HALF_UP)
+            .toFloat()
+            .coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Dimensions.Radius.xxl))
+            .then(
+                if (blurEffects) Modifier.hazeEffect(
+                    state = hazeState,
+                    block = fun HazeEffectScope.() {
+                        style = HazeDefaults.style(
+                            backgroundColor = Color.Transparent,
+                            tint = HazeDefaults.tint(containerColor),
+                            blurRadius = 20.dp,
+                            noiseFactor = -1f,
+                        )
+                        blurredEdgeTreatment = BlurredEdgeTreatment.Unbounded
+                    }
+                ) else Modifier
+            ),
+        shape = RoundedCornerShape(Dimensions.Radius.xxl),
+        colors = CardDefaults.cardColors(
+            containerColor = if (blurEffects) containerColor.copy(0.5f) else containerColor
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimensions.Padding.content),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Dinero real disponible",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatCurrency(
+                            uiState.realAvailableMoney,
+                            uiState.selectedCurrency
+                        ),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = statusColor.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth(),
+                color = statusColor,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+
+            RealAvailableBreakdownRow(
+                label = "Saldo neto",
+                detail = "Cuentas visibles menos deuda de tarjetas",
+                amount = uiState.realAvailableBalance,
+                currency = uiState.selectedCurrency
+            )
+            RealAvailableBreakdownRow(
+                label = "Planes de gasto",
+                detail = "${uiState.realAvailableSpendingPlanCount} activos",
+                amount = uiState.realAvailableReservedPlans,
+                currency = uiState.selectedCurrency,
+                isReserved = true
+            )
+            RealAvailableBreakdownRow(
+                label = "Metas de ahorro",
+                detail = "${uiState.realAvailableSavingsGoalCount} activas",
+                amount = uiState.realAvailableReservedSavingsGoals,
+                currency = uiState.selectedCurrency,
+                isReserved = true
+            )
+            RealAvailableBreakdownRow(
+                label = "Próximos 30 días",
+                detail = "${uiState.realAvailableSubscriptionCount} suscripciones",
+                amount = uiState.realAvailableUpcomingSubscriptions,
+                currency = uiState.selectedCurrency,
+                isReserved = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun RealAvailableBreakdownRow(
+    label: String,
+    detail: String,
+    amount: BigDecimal,
+    currency: String,
+    isReserved: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
+                shape = MaterialTheme.shapes.medium
+            )
+            .padding(Spacing.sm),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            text = "${if (isReserved) "-" else ""}${
+                CurrencyFormatter.formatCurrency(amount, currency)
+            }",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isReserved && amount > BigDecimal.ZERO) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+private fun SpendingPlanHomeCard(
+    budgetWithSpending: BudgetWithSpending,
+    transactions: List<TransactionEntity>,
+    onClick: () -> Unit,
+    blurEffects: Boolean,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState = remember { HazeState() }
+) {
+    val today = LocalDate.now()
+    val budget = budgetWithSpending.budget
+    val start = budget.startDate.toLocalDate()
+    val end = budget.endDate.toLocalDate()
+    val totalDays = inclusiveDaysBetween(start, end).coerceAtLeast(1)
+    val remainingDays = when {
+        today.isBefore(start) -> totalDays
+        today.isAfter(end) -> 0
+        else -> inclusiveDaysBetween(today, end).coerceAtLeast(1)
+    }
+    val todaySpent = transactions
+        .filter { it.dateTime.toLocalDate() == today }
+        .fold(BigDecimal.ZERO) { total, transaction -> total + transaction.amount }
+    val spentBeforeToday = transactions
+        .filter { it.dateTime.toLocalDate().isBefore(today) }
+        .fold(BigDecimal.ZERO) { total, transaction -> total + transaction.amount }
+    val todayAllowance = if (remainingDays > 0) {
+        (budget.amount - spentBeforeToday)
+            .coerceAtLeast(BigDecimal.ZERO)
+            .divide(BigDecimal(remainingDays), 2, RoundingMode.HALF_UP)
+    } else {
+        BigDecimal.ZERO
+    }
+    val todayDelta = todayAllowance - todaySpent
+    val progress = if (todayAllowance > BigDecimal.ZERO) {
+        todaySpent.divide(todayAllowance, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val status = when {
+        todayDelta < BigDecimal.ZERO -> "Te pasaste hoy"
+        progress >= 0.8f -> "En ritmo"
+        else -> "Ahorrado hoy"
+    }
+    val statusColor = when {
+        todayDelta < BigDecimal.ZERO -> MaterialTheme.colorScheme.error
+        progress >= 0.8f -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val projection = if (budgetWithSpending.remaining >= BigDecimal.ZERO) {
+        "Proyección: terminarías con ${CurrencyFormatter.formatCurrency(budgetWithSpending.remaining, budget.currency)}"
+    } else {
+        "Proyección: te faltarían ${CurrencyFormatter.formatCurrency(budgetWithSpending.remaining.abs(), budget.currency)}"
+    }
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Dimensions.Radius.xxl))
+            .then(
+                if (blurEffects) Modifier.hazeEffect(
+                    state = hazeState,
+                    block = fun HazeEffectScope.() {
+                        style = HazeDefaults.style(
+                            backgroundColor = Color.Transparent,
+                            tint = HazeDefaults.tint(containerColor),
+                            blurRadius = 20.dp,
+                            noiseFactor = -1f,
+                        )
+                        blurredEdgeTreatment = BlurredEdgeTreatment.Unbounded
+                    }
+                ) else Modifier
+            ),
+        shape = RoundedCornerShape(Dimensions.Radius.xxl),
+        colors = CardDefaults.cardColors(
+            containerColor = if (blurEffects) containerColor.copy(0.5f) else containerColor
+        ),
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimensions.Padding.content),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Puedes gastar hoy",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatCurrency(todayAllowance, budget.currency),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = statusColor.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth(),
+                color = statusColor,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
+                SpendingPlanHomeMetric(
+                    label = "Gastado hoy",
+                    value = CurrencyFormatter.formatCurrency(todaySpent, budget.currency),
+                    modifier = Modifier.weight(1f)
+                )
+                SpendingPlanHomeMetric(
+                    label = if (todayDelta >= BigDecimal.ZERO) "Ahorrado" else "Exceso",
+                    value = CurrencyFormatter.formatCurrency(todayDelta.abs(), budget.currency),
+                    valueColor = statusColor,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Text(
+                text = "$remainingDays días restantes - $projection",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpendingPlanHomeMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor
+        )
+    }
+}
+
+private fun inclusiveDaysBetween(start: LocalDate, end: LocalDate): Int {
+    return (ChronoUnit.DAYS.between(start, end) + 1).toInt()
 }
 
 @OptIn(ExperimentalHazeApi::class)
@@ -1123,7 +1498,7 @@ private fun UpcomingSubscriptionsCard(
                 modifier = Modifier.padding(start = 12.dp)
             ) {
                 Text(
-                    text ="${subscriptions.size} Subscriptions",
+                    text ="${subscriptions.size} suscripciones",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface.copy(
@@ -1146,7 +1521,7 @@ private fun UpcomingSubscriptionsCard(
                     )
                     Text(
                         text =
-                            "/ Month".uppercase(),
+                            "/ mes".uppercase(),
                         style = MaterialTheme.typography.bodySmall,
                         fontStyle = FontStyle.Italic,
                         fontWeight = FontWeight.Bold,
@@ -1216,7 +1591,7 @@ private fun NetworthSummaryCards(
             val start = uiState.balanceHistory.first().timestamp.toLocalDate()
             val end = uiState.balanceHistory.last().timestamp.toLocalDate()
             val days = ChronoUnit.DAYS.between(start, end)
-            "Last $days days"
+            "Últimos $days días"
         }
     }
 

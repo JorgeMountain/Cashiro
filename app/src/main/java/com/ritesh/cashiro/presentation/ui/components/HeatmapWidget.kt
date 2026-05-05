@@ -1,6 +1,8 @@
 package com.ritesh.cashiro.presentation.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,12 +30,12 @@ import com.ritesh.cashiro.presentation.ui.theme.Dimensions
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeDefaults
 import dev.chrisbanes.haze.HazeEffectScope
-import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
@@ -49,47 +51,8 @@ fun HeatmapWidget(
     // Start from the Monday of N weeks ago
     val startDate = endDate.minusWeeks((weeksToShow - 1).toLong()).with(DayOfWeek.MONDAY)
     
-    val monthLabels = remember(startDate, endDate) {
-        val allMonthStarts = mutableListOf<Pair<Int, String>>()
-        var current = startDate
-        var lastMonth = -1
-        var weekIndex = 0
-        
-        while (current <= endDate) {
-            if (current.monthValue != lastMonth) {
-                val formatter = DateTimeFormatter.ofPattern("MMM")
-                allMonthStarts.add(weekIndex to current.format(formatter))
-                lastMonth = current.monthValue
-            }
-            current = current.plusWeeks(1)
-            weekIndex++
-        }
-
-        val filteredLabels = mutableListOf<Pair<Int, String>>()
-        for (i in allMonthStarts.indices) {
-            val (week, label) = allMonthStarts[i]
-            
-            // case for the first label: skip it if it's too close to the second one
-            if (i == 0 && allMonthStarts.size > 1) {
-                val nextWeek = allMonthStarts[1].first
-                if (nextWeek - week < 4) continue
-            }
-            
-            //ensure at least 4 weeks between labels
-            if (filteredLabels.isEmpty()) {
-                filteredLabels.add(week to label)
-            } else {
-                val lastAddedWeek = filteredLabels.last().first
-                if (week - lastAddedWeek >= 4) {
-                    filteredLabels.add(week to label)
-                }
-            }
-        }
-        filteredLabels
-    }
-
     val scrollState = rememberScrollState()
-    
+
     // Scroll to end (latest data) on initial load
     LaunchedEffect(Unit) {
         scrollState.scrollTo(scrollState.maxValue)
@@ -124,57 +87,136 @@ fun HeatmapWidget(
                 .padding(Dimensions.Padding.content)
                 .horizontalScroll(scrollState)
         ) {
-            // Heatmap Grid
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                // iterate through weeks
-                for (w in 0 until weeksToShow) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Iterate through days of the week (Mon to Sun)
-                        for (d in 0 until 7) {
-                            val date = startDate.plusWeeks(w.toLong()).plusDays(d.toLong())
-                            val count = data[date] ?: 0
-                            
-                            val primary = MaterialTheme.colorScheme.primary
-                            val color = when {
-                                date > today -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                count == 0 -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                count == 1 -> primary.copy(alpha = 0.25f)
-                                count < 3 -> primary.copy(alpha = 0.5f)
-                                count < 5 -> primary.copy(alpha = 0.75f)
-                                else -> primary
-                            }
+            CalendarHeatmapGrid(
+                startDate = startDate,
+                endDate = endDate,
+                dayColor = { date ->
+                    val count = data[date] ?: 0
+                    val primary = MaterialTheme.colorScheme.primary
+                    when {
+                        date > today -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        count == 0 -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        count == 1 -> primary.copy(alpha = 0.25f)
+                        count < 3 -> primary.copy(alpha = 0.5f)
+                        count < 5 -> primary.copy(alpha = 0.75f)
+                        else -> primary
+                    }
+                }
+            )
+        }
+    }
+}
 
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(color)
-                            )
+@Composable
+fun CalendarHeatmapGrid(
+    modifier: Modifier = Modifier,
+    startDate: LocalDate,
+    endDate: LocalDate,
+    selectedDate: LocalDate? = null,
+    onDateClick: ((LocalDate) -> Unit)? = null,
+    dayColor: @Composable (LocalDate) -> Color
+) {
+    val gridStartDate = remember(startDate) { startDate.with(DayOfWeek.MONDAY) }
+    val weeksToShow = remember(gridStartDate, endDate) {
+        (ChronoUnit.DAYS.between(gridStartDate, endDate).toInt() / 7 + 1).coerceAtLeast(1)
+    }
+
+    val monthLabels = remember(gridStartDate, endDate) {
+        val allMonthStarts = mutableListOf<Pair<Int, String>>()
+        var current = gridStartDate
+        var lastMonth = -1
+        var weekIndex = 0
+
+        while (current <= endDate) {
+            if (current.monthValue != lastMonth) {
+                val formatter = DateTimeFormatter.ofPattern("MMM")
+                allMonthStarts.add(weekIndex to current.format(formatter))
+                lastMonth = current.monthValue
+            }
+            current = current.plusWeeks(1)
+            weekIndex++
+        }
+
+        val filteredLabels = mutableListOf<Pair<Int, String>>()
+        for (i in allMonthStarts.indices) {
+            val (week, label) = allMonthStarts[i]
+            
+            // case for the first label: skip it if it's too close to the second one
+            if (i == 0 && allMonthStarts.size > 1) {
+                val nextWeek = allMonthStarts[1].first
+                if (nextWeek - week < 4) continue
+            }
+            
+            //ensure at least 4 weeks between labels
+            if (filteredLabels.isEmpty()) {
+                filteredLabels.add(week to label)
+            } else {
+                val lastAddedWeek = filteredLabels.last().first
+                if (week - lastAddedWeek >= 4) {
+                    filteredLabels.add(week to label)
+                }
+            }
+        }
+        filteredLabels
+    }
+
+    Column(modifier = modifier) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(bottom = 8.dp)
+        ) {
+            for (w in 0 until weeksToShow) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (d in 0 until 7) {
+                        val date = gridStartDate.plusWeeks(w.toLong()).plusDays(d.toLong())
+                        val isInRange = !date.isBefore(startDate) && !date.isAfter(endDate)
+                        val shape = RoundedCornerShape(4.dp)
+                        val color = if (isInRange) {
+                            dayColor(date)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
                         }
+                        val selected = selectedDate == date
+
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(shape)
+                                .background(color)
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(
+                                            width = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            shape = shape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .then(
+                                    if (isInRange && onDateClick != null) {
+                                        Modifier.clickable { onDateClick(date) }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        )
                     }
                 }
             }
+        }
 
-            // Labels (Months)
-            Box(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                monthLabels.forEach { (weekIndex, label) ->
-                    // horizontal offset based on weekIndex
-                    val xOffset = (weekIndex * 18).dp
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        fontSize = 11.sp,
-                        modifier = Modifier.offset(x = xOffset)
-                    )
-                }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            monthLabels.forEach { (weekIndex, label) ->
+                val xOffset = (weekIndex * 18).dp
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.offset(x = xOffset)
+                )
             }
         }
     }

@@ -18,6 +18,7 @@ import com.ritesh.cashiro.data.manager.SmsScanManager
 import com.ritesh.cashiro.data.preferences.UserPreferencesRepository
 import com.ritesh.cashiro.data.repository.AccountBalanceRepository
 import com.ritesh.cashiro.data.repository.TransactionRepository
+import com.ritesh.cashiro.utils.ImageUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.math.BigDecimal
@@ -49,6 +50,7 @@ constructor(
         observeScanWorkInfo()
         observeAccounts()
         loadMainAccount()
+        cleanEmptyInferredAccounts()
     }
 
     private fun checkPermissionStatus() {
@@ -151,14 +153,23 @@ constructor(
     fun saveProfile() {
         val profile = _uiState.value.profileState
         viewModelScope.launch {
+            val profileImagePersistentUri =
+                    profile.editedProfileImageUri?.let { uri ->
+                        ImageUtils.saveImageToInternalStorage(context, uri, "profile")
+                    }
+            val bannerImagePersistentUri =
+                    profile.editedBannerImageUri?.let { uri ->
+                        ImageUtils.saveImageToInternalStorage(context, uri, "banner")
+                    }
+
             userPreferencesRepository.updateUserName(profile.editedUserName)
             userPreferencesRepository.updateProfileImageUri(
-                    profile.editedProfileImageUri?.toString()
+                    profileImagePersistentUri?.toString()
             )
             userPreferencesRepository.updateProfileBackgroundColor(
                     profile.editedProfileBackgroundColor.toArgb()
             )
-            userPreferencesRepository.updateBannerImageUri(profile.editedBannerImageUri?.toString())
+            userPreferencesRepository.updateBannerImageUri(bannerImagePersistentUri?.toString())
             finishOnboarding()
         }
     }
@@ -205,11 +216,12 @@ constructor(
     private fun observeAccounts() {
         accountBalanceRepository.getAllLatestBalances()
             .onEach { accounts ->
-                _uiState.update { it.copy(accounts = accounts) }
+                val onboardingAccounts = accounts.filterForOnboarding()
+                _uiState.update { it.copy(accounts = onboardingAccounts) }
                 
-                // If only one account exists and no main account is set, auto-set it
-                if (accounts.size == 1 && _uiState.value.mainAccountKey == null) {
-                    val account = accounts.first()
+                // If only one useful account exists and no main account is set, auto-set it
+                if (onboardingAccounts.size == 1 && _uiState.value.mainAccountKey == null) {
+                    val account = onboardingAccounts.first()
                     setAsMainAccount(account.bankName, account.accountLast4)
                 }
             }
@@ -223,7 +235,8 @@ constructor(
 
     private fun checkAccountsAfterSync() {
         viewModelScope.launch {
-            val accounts = accountBalanceRepository.getAllLatestBalances().first()
+            accountBalanceRepository.deleteEmptyInferredAccounts()
+            val accounts = accountBalanceRepository.getAllLatestBalances().first().filterForOnboarding()
             if (accounts.size == 1) {
                 // If only one account, set as main and proceed to profile
                 val account = accounts.first()
@@ -238,6 +251,26 @@ constructor(
                 // If no accounts found, the UI will show manual option
                 _uiState.update { it.copy(hasSkippedPermission = true) }
             }
+        }
+    }
+
+    private fun List<AccountBalanceEntity>.filterForOnboarding(): List<AccountBalanceEntity> {
+        return filter { account ->
+            val hasRealBalance = account.balance > BigDecimal.ZERO
+            val wasEnteredManually = account.sourceType == "MANUAL" || account.sourceType == "MERGE"
+            val hasExplicitCreditData = account.isCreditCard &&
+                (account.balance > BigDecimal.ZERO || account.creditLimit != null)
+            val inferredEmptyAccount = account.transactionId != null &&
+                account.balance == BigDecimal.ZERO &&
+                !account.isCreditCard
+
+            (hasRealBalance || wasEnteredManually || hasExplicitCreditData) && !inferredEmptyAccount
+        }.distinctBy { "${it.bankName}_${it.accountLast4}" }
+    }
+
+    private fun cleanEmptyInferredAccounts() {
+        viewModelScope.launch {
+            accountBalanceRepository.deleteEmptyInferredAccounts()
         }
     }
 

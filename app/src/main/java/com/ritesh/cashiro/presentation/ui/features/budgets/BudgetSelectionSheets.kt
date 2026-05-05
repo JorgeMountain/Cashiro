@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,15 +42,24 @@ fun BudgetTypeSelectionSheet(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "Select Budget Type",
+            text = "Selecciona una opción",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(vertical = Spacing.md)
         )
 
         SelectionCard(
-            title = "Savings budget",
-            description = "Track your income and budget your savings",
+            title = "Plan de gasto",
+            description = "Divide dinero por un periodo y recalcula cuánto puedes gastar cada día",
+            icon = Icons.Rounded.Timelapse,
+            onClick = { onTypeSelected(BudgetType.SPENDING_PLAN) }
+        )
+
+        Spacer(modifier = Modifier.height(Spacing.md))
+
+        SelectionCard(
+            title = "Meta de ahorro",
+            description = "Separa dinero para conservarlo o acumularlo hasta una fecha",
             icon = Icons.Rounded.Savings,
             onClick = { onTypeSelected(BudgetType.SAVINGS) }
         )
@@ -57,8 +67,8 @@ fun BudgetTypeSelectionSheet(
         Spacer(modifier = Modifier.height(Spacing.md))
 
         SelectionCard(
-            title = "Expense budget",
-            description = "Track your expenses and budget your spending",
+            title = "Presupuesto",
+            description = "Limita gastos por categoría o cuenta",
             icon = Iconax.ReceiptItem,
             onClick = { onTypeSelected(BudgetType.EXPENSE) }
         )
@@ -78,16 +88,16 @@ fun BudgetTrackTypeSelectionSheet(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "Select Tracking Mode",
+            text = "Selecciona seguimiento",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(vertical = Spacing.md)
         )
 
         SelectionCard(
-            title = "Added only",
-            description = "Only the transactions you add\nUseful for one-time budgets with custom time periods",
-            example = "Example: 'Vacation' budget",
+            title = "Solo agregadas",
+            description = "Solo las transacciones que agregues\nÚtil para presupuestos puntuales",
+            example = "Ejemplo: presupuesto de viaje",
             icon = Iconax.Folder2,
             onClick = { onTrackTypeSelected(BudgetTrackType.ADDED_ONLY) }
         )
@@ -95,9 +105,9 @@ fun BudgetTrackTypeSelectionSheet(
         Spacer(modifier = Modifier.height(Spacing.md))
 
         SelectionCard(
-            title = "All transactions",
-            description = "All transactions within selected categories and filters\nUseful for long term budgets over multiple periods",
-            example = "Example: 'Monthly Spending' budget",
+            title = "Todas las transacciones",
+            description = "Todas las transacciones dentro de los filtros seleccionados\nÚtil para presupuestos de largo plazo",
+            example = "Ejemplo: gasto mensual",
             icon = Iconax.Box2,
             onClick = { onTrackTypeSelected(BudgetTrackType.ALL_TRANSACTIONS) }
         )

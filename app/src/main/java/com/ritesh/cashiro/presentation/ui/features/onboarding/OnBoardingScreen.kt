@@ -70,6 +70,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -132,6 +133,7 @@ import com.ritesh.cashiro.presentation.ui.features.profile.ProfileCardPreview
 import com.ritesh.cashiro.presentation.ui.icons.Cashiro
 import com.ritesh.cashiro.presentation.ui.icons.CashiroOutline
 import com.ritesh.cashiro.presentation.ui.icons.Edit2
+import com.ritesh.cashiro.presentation.ui.icons.GalleryExport
 import com.ritesh.cashiro.presentation.ui.icons.HierarchySquare3
 import com.ritesh.cashiro.presentation.ui.icons.Iconax
 import com.ritesh.cashiro.presentation.ui.icons.Information
@@ -189,6 +191,7 @@ fun OnBoardingScreen(
         onSaveProfile = { onBoardingViewModel.saveProfile() },
         onNameChange = { onBoardingViewModel.onNameChange(it) },
         onProfileImageChange = { onBoardingViewModel.onProfileImageChange(it) },
+        onBannerImageChange = { onBoardingViewModel.onBannerImageChange(it) },
         onBackgroundColorChange = { onBoardingViewModel.onBackgroundColorChange(it) },
         onSetMainAccount = { b, a -> onBoardingViewModel.setAsMainAccount(b, a) },
         onUpdateManualAccountName = { onBoardingViewModel.updateManualAccountName(it) },
@@ -216,6 +219,7 @@ private fun OnBoardingScreenContent(
     onSaveProfile: () -> Unit,
     onNameChange: (String) -> Unit,
     onProfileImageChange: (Uri?) -> Unit,
+    onBannerImageChange: (Uri?) -> Unit,
     onBackgroundColorChange: (Color) -> Unit,
     onSetMainAccount: (String, String) -> Unit,
     onUpdateManualAccountName: (String) -> Unit,
@@ -363,6 +367,7 @@ private fun OnBoardingScreenContent(
                             state = uiState.profileState,
                             onNameChange = onNameChange,
                             onProfileImageChange = onProfileImageChange,
+                            onBannerImageChange = onBannerImageChange,
                             onBackgroundColorChange = onBackgroundColorChange
                         )
                 }
@@ -517,8 +522,7 @@ fun WelcomeStep() {
 
             BlurredAnimatedVisibility(visible = true) {
                 Text(
-                    text = "Experience a seamless way to track your money, " +
-                            "categorize your spending, and hit your savings goals faster.",
+                    text = "Organiza tu dinero, clasifica tus gastos y avanza más rápido hacia tus metas de ahorro.",
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -534,8 +538,23 @@ fun ProfileStep(
     state: EditProfileState,
     onNameChange: (String) -> Unit,
     onProfileImageChange: (Uri?) -> Unit,
+    onBannerImageChange: (Uri?) -> Unit,
     onBackgroundColorChange: (Color) -> Unit
 ) {
+    val profileImageLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent()
+        ) { uri: Uri? ->
+            if (uri != null) onProfileImageChange(uri)
+        }
+
+    val bannerImageLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent()
+        ) { uri: Uri? ->
+            if (uri != null) onBannerImageChange(uri)
+        }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -546,7 +565,7 @@ fun ProfileStep(
         verticalArrangement = Arrangement.spacedBy(Spacing.lg)
     ) {
         Text(
-            text = "Set Up Your Profile",
+            text = "Configura tu perfil",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = Spacing.md)
@@ -562,7 +581,7 @@ fun ProfileStep(
         TextField(
             value = state.editedUserName,
             onValueChange = onNameChange,
-            label = { Text("What should we call you?") },
+            label = { Text("¿Cómo quieres que te llamemos?") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md),
             shape = RoundedCornerShape(Dimensions.Radius.md),
@@ -573,6 +592,45 @@ fun ProfileStep(
         )
 
         Column(horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Button(
+                    onClick = { profileImageLauncher.launch("image/*") },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(
+                        topStart = 16.dp,
+                        topEnd = 4.dp,
+                        bottomEnd = 4.dp,
+                        bottomStart = 16.dp
+                    ),
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) {
+                    Icon(Iconax.GalleryExport, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Subir foto")
+                }
+
+                Button(
+                    onClick = { bannerImageLauncher.launch("image/*") },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(
+                        topStart = 4.dp,
+                        topEnd = 16.dp,
+                        bottomEnd = 16.dp,
+                        bottomStart = 4.dp
+                    ),
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) {
+                    Icon(Iconax.GalleryExport, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Subir banner")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(Spacing.md))
+
             PresetAvatarSelection(
                 selectedUri = state.editedProfileImageUri,
                 onSelect = onProfileImageChange
@@ -682,7 +740,7 @@ fun PermissionsStep(
         ) {
             Spacer(modifier = Modifier.height(60.dp))
             Text(
-                text = if (isNotification) "Stay Updated" else "Automatic Tracking",
+                text = if (isNotification) "Mantente al día" else "Seguimiento automático",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -690,8 +748,8 @@ fun PermissionsStep(
 
             Text(
                 text = if (isNotification) 
-                    "Allow notifications to receive bill reminders and daily summaries." 
-                    else "Cashiro can automatically scan your transaction SMS to keep your accounts up to date.",
+                    "Permite notificaciones para recibir recordatorios y resúmenes diarios." 
+                    else "Cashiro puede escanear tus SMS de transacciones para mantener tus cuentas al día.",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -706,7 +764,7 @@ fun PermissionsStep(
                     ),
                     modifier = Modifier.padding(bottom = Spacing.sm)
                 ) {
-                    Text("Skip for now", color = MaterialTheme.colorScheme.primary)
+                    Text("Omitir por ahora", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -746,7 +804,7 @@ fun SyncStep(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Verify Accounts",
+                    text = "Verifica tus cuentas",
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
@@ -759,6 +817,7 @@ fun SyncStep(
                     onSetMain = onSetMain,
                     onToggleMerge = onToggleMerge,
                     onMerge = onMerge,
+                    onManualEntry = onSkip,
                     isLoading = isLoading
                 )
             }
@@ -819,7 +878,7 @@ fun SyncStep(
             Spacer(modifier = Modifier.height(40.dp))
             if (isScanning || accounts.isEmpty()) {
                 Text(
-                    text = if (isScanning) "Scanning Messages" else "Ready to Sync",
+                text = if (isScanning) "Escaneando mensajes" else "Listo para sincronizar",
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
@@ -827,9 +886,9 @@ fun SyncStep(
             }
 
             Text(
-                text = if (isScanning) "This will only take a moment..." 
-                       else if (accounts.isNotEmpty()) "We found ${accounts.size} accounts. Select your primary one." 
-                       else "Start scanning to find your bank accounts and credit cards automatically.",
+                text = if (isScanning) "Esto solo tomará un momento..." 
+                       else if (accounts.isNotEmpty()) "Encontramos ${accounts.size} cuentas. Selecciona la principal." 
+                       else "Inicia el escaneo para encontrar tus cuentas bancarias y tarjetas automáticamente.",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -844,7 +903,7 @@ fun SyncStep(
                     ),
                     modifier = Modifier.padding(bottom = Spacing.sm)
                 ) {
-                    Text("Skip for now", color = MaterialTheme.colorScheme.primary)
+                    Text("Omitir por ahora", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -859,6 +918,7 @@ fun AccountSetupStep(
     onSetMain: (String, String) -> Unit,
     onToggleMerge: (String) -> Unit,
     onMerge: (AccountBalanceEntity) -> Unit,
+    onManualEntry: () -> Unit,
     isLoading: Boolean
 ) {
         LazyColumn(
@@ -904,7 +964,7 @@ fun AccountSetupStep(
                                         )
                                         Spacer(Modifier.width(Spacing.xs))
                                         Text(
-                                            text = "Main",
+                                                    text = "Principal",
                                             color = Color(0xFFFFD700),
                                         )
                                     }
@@ -951,8 +1011,18 @@ fun AccountSetupStep(
                     ) {
                         Icon(Iconax.HierarchySquare3, contentDescription = null)
                         Spacer(modifier = Modifier.width(Spacing.sm))
-                        Text("Merge Selected Accounts")
+                    Text("Unir cuentas seleccionadas")
                     }
+                }
+            }
+            item {
+                OutlinedButton(
+                    onClick = onManualEntry,
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
+                    Icon(Icons.Rounded.AccountBalance, contentDescription = null)
+                    Spacer(modifier = Modifier.width(Spacing.sm))
+                    Text("Ingresar saldo manualmente")
                 }
             }
             item {
@@ -977,7 +1047,7 @@ fun AccountSetupStep(
                         )
                         Spacer(Modifier.width(Spacing.sm))
                         Text(
-                            text = "A Main account is the default account selected for your manual transaction entries.",
+                            text = "La cuenta principal se usa por defecto al crear transacciones manuales.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1019,13 +1089,13 @@ fun ManualAccountEntryStep(
         Spacer(modifier = Modifier.height(Spacing.md))
 
         Text(
-            text = "Add Your Main Account",
+            text = "Agrega tu cuenta principal",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
 
         Text(
-            text = "Enter your primary account details to get started.",
+            text = "Ingresa los datos de tu cuenta principal para empezar.",
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1036,7 +1106,7 @@ fun ManualAccountEntryStep(
         TextField(
             value = accountName,
             onValueChange = onUpdateName,
-            label = { Text("Bank Name (e.g., HDFC, SBI)") },
+            label = { Text("Banco") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(Dimensions.Radius.md),
@@ -1058,7 +1128,7 @@ fun ManualAccountEntryStep(
             TextField(
                 value = balance,
                 onValueChange = onUpdateBalance,
-                label = { Text("Balance") },
+            label = { Text("Saldo") },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(Dimensions.Radius.md),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1099,9 +1169,9 @@ fun ManualAccountEntryStep(
         TextField(
             value = accountLast4,
             onValueChange = onUpdateLast4,
-            label = { Text("Last 4 Digits of Account") },
+            label = { Text("Últimos 4 dígitos de la cuenta") },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("e.g. 1234") },
+            placeholder = { Text("Ej. 1234") },
             singleLine = true,
             shape = RoundedCornerShape(Dimensions.Radius.md),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1190,12 +1260,12 @@ fun OnBoardingBottomBar(
                 Text(
                     text =
                         when (currentStep) {
-                            1 -> "Get Started"
-                            2 -> "Enable Tracking"
-                            3 -> "Stay Informed"
-                            4 -> if (isScanning) "Scanning..." else "Continue"
-                            5 -> "Finish Setup"
-                            else -> "Continue"
+                            1 -> "Empezar"
+                            2 -> "Activar seguimiento"
+                            3 -> "Activar avisos"
+                            4 -> if (isScanning) "Escaneando..." else "Continuar"
+                            5 -> "Finalizar"
+                            else -> "Continuar"
                         }
                 )
                 Spacer(Modifier.width(Spacing.sm))
@@ -1214,7 +1284,7 @@ fun OnBoardingWelcomePreview() {
             uiState = OnBoardingUiState(currentStep = 1),
             onNext = {}, onPrevious = {}, onRequestPermissions = {}, onStartScan = {},
             onSkipSms = {}, onSkipSync = {}, onSaveManualAccount = {}, onSaveProfile = {},
-            onNameChange = {}, onProfileImageChange = {}, onBackgroundColorChange = {},
+            onNameChange = {}, onProfileImageChange = {}, onBannerImageChange = {}, onBackgroundColorChange = {},
             onSetMainAccount = { _, _ -> }, onUpdateManualAccountName = {},
             onUpdateManualAccountBalance = {}, onUpdateManualAccountLast4 = {},
             onToggleCurrencyBottomSheet = {}, onUpdateSelectedCurrency = {},
@@ -1231,7 +1301,7 @@ fun OnBoardingSmsPermissionPreview() {
             uiState = OnBoardingUiState(currentStep = 2),
             onNext = {}, onPrevious = {}, onRequestPermissions = {}, onStartScan = {},
             onSkipSms = {}, onSkipSync = {}, onSaveManualAccount = {}, onSaveProfile = {},
-            onNameChange = {}, onProfileImageChange = {}, onBackgroundColorChange = {},
+            onNameChange = {}, onProfileImageChange = {}, onBannerImageChange = {}, onBackgroundColorChange = {},
             onSetMainAccount = { _, _ -> }, onUpdateManualAccountName = {},
             onUpdateManualAccountBalance = {}, onUpdateManualAccountLast4 = {},
             onToggleCurrencyBottomSheet = {}, onUpdateSelectedCurrency = {},
@@ -1248,7 +1318,7 @@ fun OnBoardingNotificationPermissionPreview() {
             uiState = OnBoardingUiState(currentStep = 3),
             onNext = {}, onPrevious = {}, onRequestPermissions = {}, onStartScan = {},
             onSkipSms = {}, onSkipSync = {}, onSaveManualAccount = {}, onSaveProfile = {},
-            onNameChange = {}, onProfileImageChange = {}, onBackgroundColorChange = {},
+            onNameChange = {}, onProfileImageChange = {}, onBannerImageChange = {}, onBackgroundColorChange = {},
             onSetMainAccount = { _, _ -> }, onUpdateManualAccountName = {},
             onUpdateManualAccountBalance = {}, onUpdateManualAccountLast4 = {},
             onToggleCurrencyBottomSheet = {}, onUpdateSelectedCurrency = {},
@@ -1265,7 +1335,7 @@ fun OnBoardingSyncingPreview() {
             uiState = OnBoardingUiState(currentStep = 4, isScanning = true),
             onNext = {}, onPrevious = {}, onRequestPermissions = {}, onStartScan = {},
             onSkipSms = {}, onSkipSync = {}, onSaveManualAccount = {}, onSaveProfile = {},
-            onNameChange = {}, onProfileImageChange = {}, onBackgroundColorChange = {},
+            onNameChange = {}, onProfileImageChange = {}, onBannerImageChange = {}, onBackgroundColorChange = {},
             onSetMainAccount = { _, _ -> }, onUpdateManualAccountName = {},
             onUpdateManualAccountBalance = {}, onUpdateManualAccountLast4 = {},
             onToggleCurrencyBottomSheet = {}, onUpdateSelectedCurrency = {},
@@ -1293,7 +1363,7 @@ fun OnBoardingAccountVerificationPreview() {
             ),
             onNext = {}, onPrevious = {}, onRequestPermissions = {}, onStartScan = {},
             onSkipSms = {}, onSkipSync = {}, onSaveManualAccount = {}, onSaveProfile = {},
-            onNameChange = {}, onProfileImageChange = {}, onBackgroundColorChange = {},
+            onNameChange = {}, onProfileImageChange = {}, onBannerImageChange = {}, onBackgroundColorChange = {},
             onSetMainAccount = { _, _ -> }, onUpdateManualAccountName = {},
             onUpdateManualAccountBalance = {}, onUpdateManualAccountLast4 = {},
             onToggleCurrencyBottomSheet = {}, onUpdateSelectedCurrency = {},
@@ -1310,7 +1380,7 @@ fun OnBoardingManualAccountPreview() {
             uiState = OnBoardingUiState(currentStep = 4, hasSkippedPermission = true),
             onNext = {}, onPrevious = {}, onRequestPermissions = {}, onStartScan = {},
             onSkipSms = {}, onSkipSync = {}, onSaveManualAccount = {}, onSaveProfile = {},
-            onNameChange = {}, onProfileImageChange = {}, onBackgroundColorChange = {},
+            onNameChange = {}, onProfileImageChange = {}, onBannerImageChange = {}, onBackgroundColorChange = {},
             onSetMainAccount = { _, _ -> }, onUpdateManualAccountName = {},
             onUpdateManualAccountBalance = {}, onUpdateManualAccountLast4 = {},
             onToggleCurrencyBottomSheet = {}, onUpdateSelectedCurrency = {},
@@ -1327,7 +1397,7 @@ fun OnBoardingProfilePreview() {
             uiState = OnBoardingUiState(currentStep = 5),
             onNext = {}, onPrevious = {}, onRequestPermissions = {}, onStartScan = {},
             onSkipSms = {}, onSkipSync = {}, onSaveManualAccount = {}, onSaveProfile = {},
-            onNameChange = {}, onProfileImageChange = {}, onBackgroundColorChange = {},
+            onNameChange = {}, onProfileImageChange = {}, onBannerImageChange = {}, onBackgroundColorChange = {},
             onSetMainAccount = { _, _ -> }, onUpdateManualAccountName = {},
             onUpdateManualAccountBalance = {}, onUpdateManualAccountLast4 = {},
             onToggleCurrencyBottomSheet = {}, onUpdateSelectedCurrency = {},

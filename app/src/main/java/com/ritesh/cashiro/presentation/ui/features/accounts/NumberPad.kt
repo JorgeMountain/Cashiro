@@ -136,7 +136,7 @@ fun NumberPad(
                     )
                 }
                 Text(
-                    text = if (isCalculation) result else expression.ifEmpty { "0" },
+                    text = formatNumberPadDisplay(if (isCalculation) result else expression.ifEmpty { "0" }),
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -278,6 +278,26 @@ fun NumberPadButton(
                 )
             }
         }
+    }
+}
+
+private fun formatNumberPadDisplay(value: String): String {
+    val isNegative = value.startsWith("-")
+    val unsignedValue = value.removePrefix("-")
+    val parts = unsignedValue.split(".", limit = 2)
+    val whole = parts.firstOrNull().orEmpty().filter { it.isDigit() }.ifEmpty { "0" }
+    val groupedWhole = whole
+        .reversed()
+        .chunked(3)
+        .joinToString(",")
+        .reversed()
+    val decimal = parts.getOrNull(1)?.filter { it.isDigit() }
+    val sign = if (isNegative) "-" else ""
+
+    return if (decimal != null) {
+        "$sign$groupedWhole.$decimal"
+    } else {
+        "$sign$groupedWhole"
     }
 }
 

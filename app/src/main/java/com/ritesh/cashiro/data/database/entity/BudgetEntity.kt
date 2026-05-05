@@ -29,7 +29,7 @@ data class BudgetEntity(
     val month: Int,
 
     @ColumnInfo(name = "currency", defaultValue = "INR")
-    val currency: String = "INR",
+    val currency: String = "COP",
 
     @ColumnInfo(name = "is_active", defaultValue = "1")
     val isActive: Boolean = true,
@@ -81,5 +81,6 @@ enum class BudgetTrackType {
 
 enum class BudgetType {
     EXPENSE,
-    SAVINGS
+    SAVINGS,
+    SPENDING_PLAN
 }

@@ -131,7 +131,7 @@ fun SettingsScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             CustomTitleTopAppBar(
-                title = "Settings",
+                title = "Ajustes",
                 scrollBehaviorSmall = scrollBehaviorSmall,
                 scrollBehaviorLarge = scrollBehavior,
                 hazeState = hazeState,
@@ -166,7 +166,7 @@ fun SettingsScreen(
                 ListItem(
                     headline = {
                         Text(
-                            text = userPreferences?.userName ?: "User",
+                                    text = userPreferences?.userName ?: "Usuario",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -174,7 +174,7 @@ fun SettingsScreen(
                     },
                     supporting = {
                         Text(
-                            text = "$totalTransactionsCount Transactions",
+                                    text = "$totalTransactionsCount transacciones",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(0.8f)
                         )
@@ -221,14 +221,14 @@ fun SettingsScreen(
                 ListItem(
                     headline = {
                         Text(
-                            text = "Appearances",
+                                    text = "Apariencia",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium
                         )
                     },
                     supporting = {
                         Text(
-                            text = "App's personalization settings",
+                                    text = "Personalización de la app",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -271,14 +271,14 @@ fun SettingsScreen(
                     ListItem(
                         headline = {
                             Text(
-                                text = "Accounts",
+                                        text = "Cuentas",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
                         },
                         supporting = {
                             Text(
-                                text = "Add accounts and update balances",
+                                        text = "Agrega cuentas y actualiza saldos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -312,63 +312,18 @@ fun SettingsScreen(
                         padding = PaddingValues(0.dp)
                     )
 
-                    // Budgets
-                    ListItem(
-                        headline = {
-                            Text(
-                                text = "Budgets",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = "Set and manage monthly spending limits",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = green_light,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.Status,
-                                    contentDescription = null,
-                                    tint = green_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToBudgets() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
                     // Categories
                     ListItem(
                         headline = {
                             Text(
-                                text = "Categories",
+                                        text = "Categorías",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
                         },
                         supporting = {
                             Text(
-                                text = "Manage expense and income categories",
+                                        text = "Administra categorías de ingresos y gastos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -406,14 +361,14 @@ fun SettingsScreen(
                     ListItem(
                         headline = {
                             Text(
-                                text = "Smart Rules",
+                                        text = "Reglas inteligentes",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
                         },
                         supporting = {
                             Text(
-                                text = "Automatic transaction categorization",
+                                        text = "Categorización automática de transacciones",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -451,14 +406,14 @@ fun SettingsScreen(
                     ListItem(
                         headline = {
                             Text(
-                                text = "Data Privacy",
+                                        text = "Datos y privacidad",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
                         },
                         supporting = {
                             Text(
-                                text = "Manage your data and privacy settings",
+                                        text = "Administra tus datos y privacidad",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -501,7 +456,7 @@ fun SettingsScreen(
                     ListItem(
                         headline = {
                             Text(
-                                text = "AI Chat Assistant",
+                                    text = "Asistente IA",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
@@ -509,12 +464,12 @@ fun SettingsScreen(
                         supporting = {
                             Text(
                                 text = when (downloadState) {
-                                    DownloadState.NOT_DOWNLOADED -> "Download Qwen 2.5 model (${Constants.ModelDownload.MODEL_SIZE_MB} MB)"
-                                    DownloadState.DOWNLOADING -> "Downloading... $downloadProgress%"
-                                    DownloadState.PAUSED -> "Download paused. Tap to resume."
-                                    DownloadState.COMPLETED -> "Qwen ready for chat"
-                                    DownloadState.FAILED -> "Download failed. Tap to retry."
-                                    DownloadState.ERROR_INSUFFICIENT_SPACE -> "Not enough storage space"
+                                        DownloadState.NOT_DOWNLOADED -> "Descargar modelo Qwen 2.5 (${Constants.ModelDownload.MODEL_SIZE_MB} MB)"
+                                        DownloadState.DOWNLOADING -> "Descargando... $downloadProgress%"
+                                        DownloadState.PAUSED -> "Descarga pausada. Toca para continuar."
+                                        DownloadState.COMPLETED -> "Qwen listo para chat"
+                                        DownloadState.FAILED -> "Falló la descarga. Toca para reintentar."
+                                        DownloadState.ERROR_INSUFFICIENT_SPACE -> "No hay suficiente espacio"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (downloadState == DownloadState.FAILED || downloadState == DownloadState.ERROR_INSUFFICIENT_SPACE)
@@ -599,14 +554,14 @@ fun SettingsScreen(
                     ListItem(
                         headline = {
                             Text(
-                                text = "Notifications",
+                                        text = "Notificaciones",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
                         },
                         supporting = {
                             Text(
-                                text = "Manage reminder notification settings",
+                                        text = "Administra recordatorios y avisos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -650,7 +605,7 @@ fun SettingsScreen(
                         },
                         supporting = {
                             Text(
-                                text = "Manage SMS settings",
+                                        text = "Administra la lectura de SMS",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -689,14 +644,14 @@ fun SettingsScreen(
                 ListItem(
                     headline = {
                         Text(
-                            text = "About",
+                                    text = "Acerca de",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium
                         )
                     },
                     supporting = {
                         Text(
-                            text = "App version, source code and more",
+                                    text = "Versión, código fuente y más",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

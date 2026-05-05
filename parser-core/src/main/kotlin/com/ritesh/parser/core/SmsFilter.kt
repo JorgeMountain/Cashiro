@@ -21,7 +21,9 @@ object SmsFilter {
 
         // Skip promotional messages
         if (lowerMessage.contains("offer") ||
+            lowerMessage.contains("oferta") ||
             lowerMessage.contains("discount") ||
+            lowerMessage.contains("descuento") ||
             lowerMessage.contains("cashback offer") ||
             lowerMessage.contains("win ")
         ) {
@@ -59,7 +61,8 @@ object SmsFilter {
         // Must contain transaction keywords
         val transactionKeywords = listOf(
             "debited", "credited", "withdrawn", "withdrawal", "withdrawing", "deposited",
-            "spent", "received", "transferred", "paid", "credit", "debit"
+            "spent", "received", "transferred", "paid", "credit", "debit",
+            "compraste", "pagaste", "transferiste", "recibiste", "consignacion", "consignación"
         )
 
         return transactionKeywords.any { lowerMessage.contains(it) }

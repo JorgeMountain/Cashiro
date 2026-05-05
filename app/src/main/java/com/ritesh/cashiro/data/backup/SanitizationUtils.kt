@@ -70,7 +70,7 @@ fun TransactionEntity.sanitize(): TransactionEntity {
         isDeleted = isDeleted,
         createdAt = createdAt ?: LocalDateTime.now(),
         updatedAt = updatedAt ?: LocalDateTime.now(),
-        currency = currency ?: "INR",
+        currency = currency ?: "COP",
         fromAccount = fromAccount,
         toAccount = toAccount,
         billingCycle = billingCycle,
@@ -93,7 +93,7 @@ fun CardEntity.sanitize(): CardEntity {
         lastBalanceDate = lastBalanceDate,
         createdAt = createdAt ?: LocalDateTime.now(),
         updatedAt = updatedAt ?: LocalDateTime.now(),
-        currency = currency ?: "INR",
+        currency = currency ?: "COP",
         isSample = isSample
     )
 }
@@ -112,7 +112,7 @@ fun SubscriptionEntity.sanitize(): SubscriptionEntity {
         smsBody = smsBody,
         createdAt = createdAt ?: LocalDateTime.now(),
         updatedAt = updatedAt ?: LocalDateTime.now(),
-        currency = currency ?: "INR",
+        currency = currency ?: "COP",
         billingCycle = billingCycle,
         lastPaidDate = lastPaidDate,
         isSample = isSample
@@ -126,7 +126,7 @@ fun BudgetEntity.sanitize(): BudgetEntity {
         amount = amount ?: BigDecimal.ZERO,
         year = year,
         month = month,
-        currency = currency ?: "INR",
+        currency = currency ?: "COP",
         isActive = isActive,
         createdAt = createdAt ?: LocalDateTime.now(),
         updatedAt = updatedAt ?: LocalDateTime.now(),
@@ -156,7 +156,7 @@ fun AccountBalanceEntity.sanitize(): AccountBalanceEntity {
         smsSource = smsSource,
         sourceType = sourceType,
         createdAt = createdAt ?: LocalDateTime.now(),
-        currency = currency ?: "INR",
+        currency = currency ?: "COP",
         isWallet = isWallet,
         color = color ?: "#33B5E5",
         isSample = isSample

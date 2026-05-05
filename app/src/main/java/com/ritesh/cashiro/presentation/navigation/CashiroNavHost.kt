@@ -67,6 +67,7 @@ import com.ritesh.cashiro.presentation.ui.features.analytics.AnalyticsScreen
 import com.ritesh.cashiro.presentation.ui.features.budgets.BudgetDetailScreen
 import com.ritesh.cashiro.presentation.ui.features.budgets.BudgetHistoryScreen
 import com.ritesh.cashiro.presentation.ui.features.budgets.BudgetsScreen
+import com.ritesh.cashiro.presentation.ui.features.budgets.SpendingPlanScreen
 import com.ritesh.cashiro.presentation.ui.features.categories.CategoriesScreen
 import com.ritesh.cashiro.presentation.ui.features.chat.ChatScreen
 import com.ritesh.cashiro.presentation.ui.features.home.HomeScreen
@@ -144,6 +145,8 @@ fun CashiroNavHost(
     val isAddTransactionScreen = currentRoute?.contains(AddTransaction::class.qualifiedName ?: "") == true
     val isSubscriptionsScreen = currentRoute?.contains(Subscriptions::class.qualifiedName ?: "") == true
     val isBudgetDetailScreen = currentRoute?.contains(BudgetDetail::class.qualifiedName ?: "") == true
+    val isSavingsGoalDetailScreen = currentRoute?.contains(SavingsGoalDetail::class.qualifiedName ?: "") == true
+    val isSpendingPlanScreen = currentRoute?.contains(SpendingPlans::class.qualifiedName ?: "") == true
 
 
     val hazeState = remember { HazeState() }
@@ -202,7 +205,6 @@ fun CashiroNavHost(
                     HomeScreen(
                         navController = navController,
                         onNavigateToSettings = { navController.safeNavigate(Settings) },
-                        onNavigateToChat = { navController.safeNavigate(Chat) },
                         onNavigateToTransactions = { navController.safeNavigate(Transactions()) },
                         onNavigateToTransactionsWithSearch = {
                             navController.safeNavigate(Transactions(focusSearch = true))
@@ -214,6 +216,9 @@ fun CashiroNavHost(
                             } else {
                                 navController.safeNavigate(Budgets())
                             }
+                        },
+                        onNavigateToSpendingPlan = { id ->
+                            navController.safeNavigate(SpendingPlans(selectedPlanId = id))
                         },
                         onNavigateToBudgetHistory = { id ->
                             navController.safeNavigate(BudgetHistory(id))
@@ -246,6 +251,38 @@ fun CashiroNavHost(
                         },
                         animatedContentScope = this@composable,
                         blurEffects = themeUiState.blurEffects,
+                    )
+                }
+
+                // Plans Screen
+                composable<Plans>(
+                    enterTransition = CashiroTransitions.verticalSlideEnter,
+                    exitTransition = CashiroTransitions.verticalSlideExit,
+                    popEnterTransition = CashiroTransitions.verticalSlidePopEnter,
+                    popExitTransition = CashiroTransitions.verticalSlidePopExit
+                ) {
+                    BudgetsScreen(
+                        onNavigateBack = { navController.safePopBackStack() },
+                        onBudgetClick = { id, key ->
+                            navController.safeNavigate(BudgetDetail(budgetId = id, sharedElementKey = key))
+                        },
+                        onSpendingPlanClick = { id ->
+                            navController.safeNavigate(SpendingPlans(selectedPlanId = id))
+                        },
+                        onSavingsGoalClick = { id, key ->
+                            navController.safeNavigate(SavingsGoalDetail(goalId = id, sharedElementKey = key))
+                        },
+                        onHistoryClick = { id ->
+                            navController.safeNavigate(BudgetHistory(id))
+                        },
+                        animatedContentScope = this@composable,
+                        blurEffects = themeUiState.blurEffects,
+                        title = "Planes",
+                        showBackButton = false,
+                        createButtonText = "Nuevo plan",
+                        emptyTitle = "Sin planes todavia",
+                        emptyMessage = "Crea un plan de gasto, una meta de ahorro o un presupuesto para organizar tu dinero.",
+                        groupByType = true
                     )
                 }
 
@@ -563,6 +600,28 @@ fun CashiroNavHost(
                     )
                 }
 
+                composable<SpendingPlans>(
+                    enterTransition = CashiroTransitions.horizontalSlideEnter,
+                    exitTransition = CashiroTransitions.horizontalSlideExit,
+                    popEnterTransition = CashiroTransitions.horizontalSlidePopEnter,
+                    popExitTransition = CashiroTransitions.horizontalSlidePopExit
+                ) { backStackEntry ->
+                    val spendingPlans = backStackEntry.toRoute<SpendingPlans>()
+                    SpendingPlanScreen(
+                        selectedPlanId = spendingPlans.selectedPlanId,
+                        onNavigateBack = { navController.safePopBackStack() },
+                        onNavigateToBudgets = { navController.safeNavigate(Budgets()) },
+                        onNavigateToBudgetDetail = { id ->
+                            navController.safeNavigate(BudgetDetail(budgetId = id, sharedElementKey = "budget_card_$id"))
+                        },
+                        onTransactionClick = { transactionId, key ->
+                            navController.safeNavigate(TransactionDetail(transactionId, key))
+                        },
+                        animatedContentScope = this@composable,
+                        blurEffects = themeUiState.blurEffects
+                    )
+                }
+
                 composable<Budgets>(
                     enterTransition = CashiroTransitions.horizontalSlideEnter,
                     exitTransition = CashiroTransitions.horizontalSlideExit,
@@ -602,6 +661,26 @@ fun CashiroNavHost(
                         },
                         animatedContentScope = this@composable,
                         sharedElementKey = budgetDetail.sharedElementKey,
+                        blurEffects = themeUiState.blurEffects
+                    )
+                }
+
+                composable<SavingsGoalDetail>(
+                    enterTransition = CashiroTransitions.horizontalSlideEnter,
+                    exitTransition = CashiroTransitions.horizontalSlideExit,
+                    popEnterTransition = CashiroTransitions.horizontalSlidePopEnter,
+                    popExitTransition = CashiroTransitions.horizontalSlidePopExit
+                ) { backStackEntry ->
+                    val savingsGoalDetail = backStackEntry.toRoute<SavingsGoalDetail>()
+                    BudgetDetailScreen(
+                        budgetId = savingsGoalDetail.goalId,
+                        onNavigateBack = { navController.safePopBackStack() },
+                        onNavigateToHistory = { id -> navController.safeNavigate(BudgetHistory(id)) },
+                        onTransactionClick = { transactionId, key ->
+                            navController.safeNavigate(TransactionDetail(transactionId, key))
+                        },
+                        animatedContentScope = this@composable,
+                        sharedElementKey = savingsGoalDetail.sharedElementKey,
                         blurEffects = themeUiState.blurEffects
                     )
                 }
@@ -651,12 +730,17 @@ fun CashiroNavHost(
                 )
             }
 
-            // FABs Container - Shown on Home, Transactions, Subscriptions, and Budget Detail
+            // FABs Container - Shown on Home, Transactions, Subscriptions, and planning detail screens
             Box(
                 modifier = Modifier.fillMaxSize()
             ) {
                 AnimatedVisibility(
-                    visible = isHomeScreen || isTransactionsScreen || isSubscriptionsScreen || isBudgetDetailScreen,
+                    visible = isHomeScreen ||
+                        isTransactionsScreen ||
+                        isSubscriptionsScreen ||
+                        isBudgetDetailScreen ||
+                        isSavingsGoalDetailScreen ||
+                        isSpendingPlanScreen,
                     enter = fadeIn() + scaleIn(),
                     exit = fadeOut() + scaleOut(),
                     modifier = Modifier

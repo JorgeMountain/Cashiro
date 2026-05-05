@@ -35,6 +35,7 @@ object CurrencyFormatter {
         "MYR" to Locale.Builder().setLanguage("ms").setRegion("MY").build(),
         "KWD" to Locale.Builder().setLanguage("en").setRegion("KW").build(),
         "KRW" to Locale.KOREA,
+        "COP" to Locale.Builder().setLanguage("es").setRegion("CO").build(),
         "SEK" to Locale.Builder().setLanguage("sv").setRegion("SE").build(),
         "CHF" to Locale.Builder().setLanguage("de").setRegion("CH").build(),
         "NZD" to Locale.Builder().setLanguage("en").setRegion("NZ").build(),
@@ -44,9 +45,9 @@ object CurrencyFormatter {
     /**
      * Formats a BigDecimal amount as currency with the specified currency code
      */
-    fun formatCurrency(amount: BigDecimal, currencyCode: String = "INR"): String {
+    fun formatCurrency(amount: BigDecimal, currencyCode: String = "COP"): String {
         return try {
-            val locale = CURRENCY_LOCALES[currencyCode] ?: INDIAN_LOCALE
+            val locale = CURRENCY_LOCALES[currencyCode] ?: CURRENCY_LOCALES.getValue("COP")
             val formatter = NumberFormat.getCurrencyInstance(locale)
             
             // Get our custom symbol
@@ -88,12 +89,12 @@ object CurrencyFormatter {
     /**
      * Formats a Double amount as currency with the specified currency code
      */
-    fun formatCurrency(amount: Double, currencyCode: String = "INR"): String {
+    fun formatCurrency(amount: Double, currencyCode: String = "COP"): String {
         return formatCurrency(amount.toBigDecimal(), currencyCode)
     }
 
     /**
-     * Legacy method for backward compatibility - defaults to INR
+     * Legacy method for backward compatibility.
      */
     fun formatAmount(amount: BigDecimal): String {
         val formatter = DecimalFormat("#,##,##0.00")
@@ -101,7 +102,7 @@ object CurrencyFormatter {
     }
 
     /**
-     * Legacy method for backward compatibility - defaults to INR
+     * Legacy method for backward compatibility.
      */
     fun formatAmount(amount: Double): String {
         return formatAmount(amount.toBigDecimal())
@@ -116,17 +117,18 @@ object CurrencyFormatter {
 
     /**
      * Gets the base currency for a bank using the BankParserFactory
-     * Returns INR as default for unknown banks
+     * Returns COP as the app default for unknown banks.
      */
     fun getBankBaseCurrency(bankName: String?): String {
-        if (bankName == null) return "INR"
+        if (bankName == null) return "COP"
 
         // Try to find a parser that can handle this bank name
         return try {
-            val parser = BankParserFactory.getParser(bankName)
-            parser?.getCurrency() ?: "INR"
+            val parser = BankParserFactory.getParserByName(bankName)
+                ?: BankParserFactory.getParser(bankName)
+            parser?.getCurrency() ?: "COP"
         } catch (e: Exception) {
-            "INR"
+            "COP"
         }
     }
 }

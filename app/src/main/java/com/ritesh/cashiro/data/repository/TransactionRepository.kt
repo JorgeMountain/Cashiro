@@ -3,6 +3,7 @@ package com.ritesh.cashiro.data.repository
 import com.ritesh.cashiro.data.database.dao.TransactionDao
 import com.ritesh.cashiro.data.database.entity.TransactionEntity
 import com.ritesh.cashiro.data.database.entity.TransactionType
+import com.ritesh.cashiro.data.manager.SpendingPlanAlertManager
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -13,7 +14,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 @Singleton
-class TransactionRepository @Inject constructor(private val transactionDao: TransactionDao) {
+class TransactionRepository @Inject constructor(
+    private val transactionDao: TransactionDao,
+    private val spendingPlanAlertManager: SpendingPlanAlertManager
+) {
     fun getAllTransactions(): Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
 
     fun getTransactionCount(): Flow<Int> = transactionDao.getTransactionCount()
@@ -95,8 +99,13 @@ class TransactionRepository @Inject constructor(private val transactionDao: Tran
             endDate: LocalDateTime
     ): Double? = transactionDao.getTotalAmountByTypeAndPeriod(type, startDate, endDate)
 
-    suspend fun insertTransaction(transaction: TransactionEntity): Long =
-            transactionDao.insertTransaction(transaction)
+    suspend fun insertTransaction(transaction: TransactionEntity): Long {
+        val rowId = transactionDao.insertTransaction(transaction)
+        if (rowId != -1L) {
+            spendingPlanAlertManager.onTransactionInserted(transaction)
+        }
+        return rowId
+    }
 
     suspend fun insertTransactions(transactions: List<TransactionEntity>) =
             transactionDao.insertTransactions(transactions)

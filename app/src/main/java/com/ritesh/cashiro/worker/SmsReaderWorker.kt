@@ -502,8 +502,8 @@ class SmsReaderWorker @AssistedInject constructor(
                                         parsedTransaction.balance != null -> true  // Always save if SMS had explicit balance
                                         parsedTransaction.creditLimit != null -> true  // Save if credit limit info
                                         newBalance != BigDecimal.ZERO -> true  // Save non-zero balances
-                                        existingAccount != null -> true  // Save to update existing account or create new one
-                                        else -> true  // Create new account even with 0 balance (first time)
+                                        existingAccount != null -> true  // Save to update existing account
+                                        else -> false
                                     }
                                     
                                     if (shouldSaveBalance) {

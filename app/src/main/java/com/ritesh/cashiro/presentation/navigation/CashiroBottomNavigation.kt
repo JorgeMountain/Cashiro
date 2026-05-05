@@ -76,7 +76,7 @@ fun CashiroBottomNavigation(
     visible: Boolean,
     hazeState: HazeState = remember { HazeState() },
 ) {
-    val navigationItems = listOf(BottomNavItem.Home, BottomNavItem.Analytics, BottomNavItem.Chat)
+    val navigationItems = listOf(BottomNavItem.Home, BottomNavItem.Analytics, BottomNavItem.Plans)
     val containerColor = MaterialTheme.colorScheme.surface
     val view = LocalView.current
 

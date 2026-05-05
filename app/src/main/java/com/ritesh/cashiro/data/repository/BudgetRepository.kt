@@ -19,9 +19,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -183,7 +184,7 @@ class BudgetRepository @Inject constructor(
             .filter { !it.isDeleted }
             
         // Filter by budget type
-        transactions = if (budget.budgetType == BudgetType.EXPENSE) {
+        transactions = if (budget.budgetType == BudgetType.EXPENSE || budget.budgetType == BudgetType.SPENDING_PLAN) {
             transactions.filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT }
         } else {
             transactions.filter { it.transactionType == TransactionType.INCOME }
@@ -221,16 +222,16 @@ class BudgetRepository @Inject constructor(
 
         val categoryLimits = budgetDao.getCategoryLimitsForBudgetSync(budget.id)
 
-        // Calculate days remaining
-        val duration = Duration.between(startDate, endDate)
-        val totalDays = duration.toDays().toInt().coerceAtLeast(1)
+        val totalDays = inclusiveDaysBetween(startDate.toLocalDate(), endDate.toLocalDate())
+            .coerceAtLeast(1)
+        val today = now.toLocalDate()
         
         val daysRemaining = if (now.isBefore(startDate)) {
             totalDays
-        } else if (now.isAfter(endDate)) {
+        } else if (today.isAfter(endDate.toLocalDate())) {
             0
         } else {
-            Duration.between(now, endDate).toDays().toInt().coerceAtLeast(0)
+            inclusiveDaysBetween(today, endDate.toLocalDate()).coerceAtLeast(1)
         }
 
         return BudgetWithSpending(
@@ -291,7 +292,7 @@ class BudgetRepository @Inject constructor(
         }
 
         // Filter by budget type
-        transactions = if (budget.budgetType == BudgetType.EXPENSE) {
+        transactions = if (budget.budgetType == BudgetType.EXPENSE || budget.budgetType == BudgetType.SPENDING_PLAN) {
             transactions.filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT }
         } else {
             transactions.filter { it.transactionType == TransactionType.INCOME }
@@ -330,16 +331,16 @@ class BudgetRepository @Inject constructor(
         // Get category limits for this budget
         val categoryLimits = allCategoryLimits.filter { it.budgetId == budget.id }
 
-        // Calculate days remaining
-        val duration = Duration.between(startDate, endDate)
-        val totalDays = duration.toDays().toInt().coerceAtLeast(1)
+        val totalDays = inclusiveDaysBetween(startDate.toLocalDate(), endDate.toLocalDate())
+            .coerceAtLeast(1)
+        val today = now.toLocalDate()
         
         val daysRemaining = if (now.isBefore(startDate)) {
             totalDays
-        } else if (now.isAfter(endDate)) {
+        } else if (today.isAfter(endDate.toLocalDate())) {
             0
         } else {
-            Duration.between(now, endDate).toDays().toInt().coerceAtLeast(0)
+            inclusiveDaysBetween(today, endDate.toLocalDate()).coerceAtLeast(1)
         }
 
         return BudgetWithSpending(
@@ -373,7 +374,7 @@ class BudgetRepository @Inject constructor(
                 var filtered = transactions.filter { !it.isDeleted }
                 
                 // Filter by budget type
-                filtered = if (budget.budgetType == BudgetType.EXPENSE) {
+                filtered = if (budget.budgetType == BudgetType.EXPENSE || budget.budgetType == BudgetType.SPENDING_PLAN) {
                     filtered.filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT }
                 } else {
                     filtered.filter { it.transactionType == TransactionType.INCOME }
@@ -404,4 +405,8 @@ class BudgetRepository @Inject constructor(
                 filtered
             }
     }
+}
+
+private fun inclusiveDaysBetween(start: LocalDate, end: LocalDate): Int {
+    return (ChronoUnit.DAYS.between(start, end) + 1).toInt()
 }

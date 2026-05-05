@@ -160,6 +160,10 @@ class AccountBalanceRepository @Inject constructor(
         accountBalanceDao.deleteSampleBalances()
     }
 
+    suspend fun deleteEmptyInferredAccounts(): Int {
+        return accountBalanceDao.deleteEmptyInferredAccounts()
+    }
+
     suspend fun getAccountByLast4(accountLast4: String): AccountBalanceEntity? {
         return accountBalanceDao.getAccountByLast4(accountLast4)
     }

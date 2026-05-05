@@ -43,7 +43,7 @@ data class Currency(
          * Popular currency codes for quick access
          */
         val POPULAR_CURRENCY_CODES = listOf(
-            "INR", "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF",
+            "COP", "USD", "EUR", "GBP", "INR", "JPY", "AUD", "CAD", "CHF",
             "CNY", "SEK", "NZD", "MXN", "SGD", "AED", "KRW"
         )
 

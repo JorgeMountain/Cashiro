@@ -190,6 +190,8 @@ data class Transactions(
 
 @Serializable object Analytics
 
+@Serializable object Plans
+
 @Serializable object Chat
 
 @Serializable data class TransactionDetail(val transactionId: Long, val sharedElementKey: String? = null)
@@ -221,11 +223,18 @@ data class Transactions(
 
 @Serializable data class Budgets(val sharedElementPrefix: Long? = null)
 
+@Serializable data class SpendingPlans(val selectedPlanId: Long? = null)
+
 @Serializable data class BudgetDetail(
     val budgetId: Long, 
     val sharedElementKey: String? = null,
     val startDate: String? = null,
     val endDate: String? = null
+)
+
+@Serializable data class SavingsGoalDetail(
+    val goalId: Long,
+    val sharedElementKey: String? = null
 )
 
 @Serializable data class BudgetHistory(val budgetId: Long)
@@ -241,5 +250,6 @@ data class Transactions(
 // Routes where bottom navigation should be visible
 val BOTTOM_NAV_ROUTES = setOf(
     Home::class.qualifiedName,
-    Analytics::class.qualifiedName
+    Analytics::class.qualifiedName,
+    Plans::class.qualifiedName
 )

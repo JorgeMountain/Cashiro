@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -50,6 +49,7 @@ fun CurrencySelectionBottomSheet(
                     headline = {
                         Text(
                             text = when (currency) {
+                                "COP" -> "Colombian Peso ($)"
                                 "INR" -> "Indian Rupee (₹)"
                                 "USD" -> "US Dollar ($)"
                                 "AED" -> "UAE Dirham (AED)"

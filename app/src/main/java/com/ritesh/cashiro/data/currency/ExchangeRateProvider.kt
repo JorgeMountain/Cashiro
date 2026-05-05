@@ -197,7 +197,7 @@ class FreeExchangeRateProvider @Inject constructor() : ExchangeRateProvider {
     override suspend fun getSupportedCurrencies(): List<String> {
         val currencies = fetchAllCurrencies()
         return currencies?.keys?.map { it.uppercase() }?.toList() ?: listOf(
-            "AED", "USD", "EUR", "GBP", "INR", "THB", "MYR", "SGD", "KWD", "KRW",
+            "COP", "AED", "USD", "EUR", "GBP", "INR", "THB", "MYR", "SGD", "KWD", "KRW",
             "CAD", "AUD", "JPY", "CNY", "NPR", "ETB"
         )
     }

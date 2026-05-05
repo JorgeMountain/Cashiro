@@ -84,6 +84,7 @@ fun NotificationScreen(
     val scanEnabled by notificationViewModel.scanNewTransactionsEnabled.collectAsStateWithLifecycle()
     val alertTimeMinutes by notificationViewModel.scanNewTransactionsAlertTime.collectAsStateWithLifecycle()
     val upcomingEnabled by notificationViewModel.upcomingNotificationsEnabled.collectAsStateWithLifecycle()
+    val spendingPlanEnabled by notificationViewModel.spendingPlanNotificationsEnabled.collectAsStateWithLifecycle()
     val subscriptions by notificationViewModel.subscriptions.collectAsStateWithLifecycle()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -273,6 +274,35 @@ fun NotificationScreen(
                             padding = PaddingValues(0.dp)
                         )
                     }
+                }
+
+                SectionHeader(title = "Spending Plan", modifier = Modifier.padding(start = Spacing.md))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                ) {
+                    PreferenceSwitch(
+                        title = "Daily Close",
+                        subtitle = "Close the active plan and show saved or over status",
+                        checked = spendingPlanEnabled,
+                        onCheckedChange = notificationViewModel::setSpendingPlanNotificationsEnabled,
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .background(green_light, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Iconax.Clock,
+                                    contentDescription = null,
+                                    tint = green_dark
+                                )
+                            }
+                        },
+                        isSingle = true,
+                        padding = PaddingValues(0.dp)
+                    )
                 }
 
                 // Upcoming Settings

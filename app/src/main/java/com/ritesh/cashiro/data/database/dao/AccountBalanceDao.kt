@@ -68,6 +68,20 @@ interface AccountBalanceDao {
     
     @Query("DELETE FROM account_balances WHERE is_sample = 1")
     suspend fun deleteSampleBalances()
+
+    @Query("""
+        DELETE FROM account_balances
+        WHERE bank_name || '|' || account_last4 IN (
+            SELECT bank_name || '|' || account_last4
+            FROM account_balances
+            GROUP BY bank_name, account_last4
+            HAVING MAX(CASE WHEN balance > 0 THEN 1 ELSE 0 END) = 0
+                AND MAX(CASE WHEN is_credit_card = 1 THEN 1 ELSE 0 END) = 0
+                AND MAX(CASE WHEN source_type IN ('MANUAL', 'MERGE', 'SMS_BALANCE') THEN 1 ELSE 0 END) = 0
+                AND MAX(CASE WHEN transaction_id IS NOT NULL AND source_type = 'TRANSACTION' THEN 1 ELSE 0 END) = 1
+        )
+    """)
+    suspend fun deleteEmptyInferredAccounts(): Int
     
     @Query("""
         SELECT DISTINCT 

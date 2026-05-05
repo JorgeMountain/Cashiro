@@ -36,9 +36,10 @@ class NotificationScheduler @Inject constructor(
     suspend fun scheduleDailyReminder() {
         val scanEnabled = userPreferencesRepository.scanNewTransactionsEnabled.first()
         val upcomingEnabled = userPreferencesRepository.upcomingNotificationsEnabled.first()
+        val spendingPlanEnabled = userPreferencesRepository.spendingPlanNotificationsEnabled.first()
         val alertTimeMinutes = userPreferencesRepository.scanNewTransactionsAlertTime.first()
 
-        if (!scanEnabled && !upcomingEnabled) {
+        if (!scanEnabled && !upcomingEnabled && !spendingPlanEnabled) {
             Log.d(TAG, "Notifications disabled, cancelling alarm")
             cancelDailyReminder()
             return

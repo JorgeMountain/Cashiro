@@ -61,6 +61,7 @@ fun SharedTransitionScope.BudgetCard(
 ) {
     val budget = budgetWithSpending.budget
     val isSavings = budget.budgetType == com.ritesh.cashiro.data.database.entity.BudgetType.SAVINGS
+    val isSpendingPlan = budget.budgetType == com.ritesh.cashiro.data.database.entity.BudgetType.SPENDING_PLAN
     
     // Animate the progress
     var animatedProgress by remember { mutableFloatStateOf(0f) }
@@ -182,7 +183,11 @@ fun SharedTransitionScope.BudgetCard(
             ) {
                 Column {
                     Text(
-                        text = if (isSavings) "DAILY GOAL REMAINING" else "DAILY BUDGET LEFT",
+                        text = when {
+                            isSavings -> "AHORRO DIARIO"
+                            isSpendingPlan -> "DISPONIBLE HOY"
+                            else -> "DISPONIBLE DIARIO"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 0.5.sp,
                             fontWeight = FontWeight.Medium
@@ -216,7 +221,7 @@ fun SharedTransitionScope.BudgetCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = if (isSavings) "SAVED / GOAL" else "SPEND / LIMIT",
+                        text = if (isSavings) "AHORRADO / META" else "GASTADO / LÍMITE",
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 0.5.sp,
                             fontWeight = FontWeight.Medium
@@ -232,7 +237,7 @@ fun SharedTransitionScope.BudgetCard(
                             text = CurrencyFormatter.formatCurrency(
                                 budgetWithSpending.currentSpending,
                                 budget.currency
-                            ).replace(".00", ""), // Simplified display
+                            ),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -252,7 +257,7 @@ fun SharedTransitionScope.BudgetCard(
                             text = CurrencyFormatter.formatCurrency(
                                 budget.amount,
                                 budget.currency
-                            ).replace(".00", ""), // Simplified display
+                            ),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -287,7 +292,7 @@ fun SharedTransitionScope.BudgetCard(
             Spacer(modifier = Modifier.height(8.dp))
             
             Text(
-                text = "${budgetWithSpending.daysRemaining} Days remaining",
+                text = "${budgetWithSpending.daysRemaining} días restantes",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                 modifier = Modifier.align(Alignment.CenterHorizontally)

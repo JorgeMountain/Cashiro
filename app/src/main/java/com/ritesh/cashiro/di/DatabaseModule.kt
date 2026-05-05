@@ -14,6 +14,7 @@ import com.ritesh.cashiro.data.database.dao.ExchangeRateDao
 import com.ritesh.cashiro.data.database.dao.MerchantMappingDao
 import com.ritesh.cashiro.data.database.dao.RuleApplicationDao
 import com.ritesh.cashiro.data.database.dao.RuleDao
+import com.ritesh.cashiro.data.database.dao.SpendingPlanDailyClosureDao
 import com.ritesh.cashiro.data.database.dao.SubcategoryDao
 import com.ritesh.cashiro.data.database.dao.SubscriptionDao
 import com.ritesh.cashiro.data.database.dao.TransactionDao
@@ -215,6 +216,12 @@ object DatabaseModule {
     @Singleton
     fun provideBudgetDao(database: CashiroDatabase): BudgetDao {
         return database.budgetDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideSpendingPlanDailyClosureDao(database: CashiroDatabase): SpendingPlanDailyClosureDao {
+        return database.spendingPlanDailyClosureDao()
     }
 }
 /** Database callback to seed initial data when database is first created */

@@ -33,6 +33,7 @@ import com.ritesh.cashiro.data.database.entity.ExchangeRateEntity
 import com.ritesh.cashiro.data.database.entity.MerchantMappingEntity
 import com.ritesh.cashiro.data.database.entity.RuleApplicationEntity
 import com.ritesh.cashiro.data.database.entity.RuleEntity
+import com.ritesh.cashiro.data.database.entity.SpendingPlanDailyClosureEntity
 import com.ritesh.cashiro.data.database.entity.SubcategoryEntity
 import com.ritesh.cashiro.data.database.entity.SubscriptionEntity
 import com.ritesh.cashiro.data.database.entity.TransactionEntity
@@ -64,9 +65,10 @@ import com.ritesh.cashiro.data.database.entity.UnrecognizedSmsEntity
             ExchangeRateEntity::class,
             SubcategoryEntity::class,
             BudgetEntity::class,
-            BudgetCategoryLimitEntity::class
+            BudgetCategoryLimitEntity::class,
+            SpendingPlanDailyClosureEntity::class
         ],
-    version = 47,
+    version = 48,
     exportSchema = true,
     autoMigrations =
         [
@@ -89,7 +91,8 @@ import com.ritesh.cashiro.data.database.entity.UnrecognizedSmsEntity
             AutoMigration(from = 43, to = 44, spec = Migration43To44::class),
             AutoMigration(from = 44, to = 45, spec = Migration44To45::class),
             AutoMigration(from = 45, to = 46, spec = Migration45To46::class),
-            AutoMigration(from = 46, to = 47, spec = Migration46To47::class)
+            AutoMigration(from = 46, to = 47, spec = Migration46To47::class),
+            AutoMigration(from = 47, to = 48)
         ]
 )
 @TypeConverters(Converters::class)
@@ -107,6 +110,7 @@ abstract class CashiroDatabase : RoomDatabase() {
     abstract fun exchangeRateDao(): ExchangeRateDao
     abstract fun subcategoryDao(): SubcategoryDao
     abstract fun budgetDao(): BudgetDao
+    abstract fun spendingPlanDailyClosureDao(): com.ritesh.cashiro.data.database.dao.SpendingPlanDailyClosureDao
 
     companion object {
         const val DATABASE_NAME = "pennywise_database"

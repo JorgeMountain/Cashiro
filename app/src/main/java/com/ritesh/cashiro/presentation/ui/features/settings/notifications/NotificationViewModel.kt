@@ -30,6 +30,9 @@ class NotificationViewModel @Inject constructor(
     val upcomingNotificationsEnabled: StateFlow<Boolean> = userPreferencesRepository.upcomingNotificationsEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val spendingPlanNotificationsEnabled: StateFlow<Boolean> = userPreferencesRepository.spendingPlanNotificationsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     // Combine active subscriptions with disabled notification IDs
     val subscriptions: StateFlow<List<SubscriptionNotificationState>> = combine(
         subscriptionRepository.getActiveSubscriptions(),
@@ -60,6 +63,13 @@ class NotificationViewModel @Inject constructor(
     fun setUpcomingNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setUpcomingNotificationsEnabled(enabled)
+            notificationScheduler.scheduleDailyReminder()
+        }
+    }
+
+    fun setSpendingPlanNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSpendingPlanNotificationsEnabled(enabled)
             notificationScheduler.scheduleDailyReminder()
         }
     }

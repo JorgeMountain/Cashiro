@@ -349,21 +349,24 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
                                 savedCount++
                                 Log.d(TAG, "Saved transaction successfully")
                             }
-                        } else {
-                            // Log some sample unparsed messages for debugging
-                            if (batch.indexOf(sms) < 3) { // Only log first 3 to avoid spam
-                                Log.d(
+                } else {
+                    // Log some sample unparsed messages for debugging
+                    if (batch.indexOf(sms) < 3) { // Only log first 3 to avoid spam
+                        Log.d(
                                     TAG,
-                                    "Failed to parse SMS from ${sms.sender}: ${sms.body.take(100)}..."
-                                )
-                            }
-                        }
-                    } else {
-                        // Check if it's from a potential financial provider (-T or -S suffix)
-                        val upperSender = sms.sender.uppercase()
-                        if (upperSender.endsWith("-T") || upperSender.endsWith("-S")) {
-                            processUnrecognizedSms(sms)
-                        } else {
+                            "Failed to parse SMS from ${sms.sender}: ${sms.body.take(100)}..."
+                        )
+                    }
+                    if (isBancolombiaSms(sms)) {
+                        processUnrecognizedSms(sms)
+                    }
+                }
+            } else {
+                // Check if it's from a potential financial provider (-T or -S suffix)
+                val upperSender = sms.sender.uppercase()
+                if (isPotentialFinancialProvider(sms)) {
+                    processUnrecognizedSms(sms)
+                } else {
                             // Log ALL unrecognized senders for debugging (but limit first batch)
                             if (batch.indexOf(sms) < 10) { // Log first 10 of each batch
                                 Log.d(TAG, "No parser found for sender: ${sms.sender}")
@@ -594,6 +597,9 @@ private suspend fun processMessageChunk(
                 } else {
                     // Log some sample unparsed messages for debugging
                     Log.d(TAG, "Failed to parse SMS from ${sms.sender}: ${sms.body.take(100)}...")
+                    if (isBancolombiaSms(sms)) {
+                        processUnrecognizedSms(sms)
+                    }
                 }
             } else {
                 // Handle unrecognized SMS
@@ -705,6 +711,9 @@ private suspend fun processBatchCoroutinesDirect(
                             TAG,
                             "Failed to parse SMS from ${sms.sender}: ${sms.body.take(100)}..."
                         )
+                        if (isBancolombiaSms(sms)) {
+                            processUnrecognizedSms(sms)
+                        }
                     }
                 } else {
                     // Handle unrecognized SMS
@@ -1306,8 +1315,8 @@ private suspend fun processBalanceUpdate(
                 parsedTransaction.balance != null -> true  // Always save if SMS had explicit balance
                 parsedTransaction.creditLimit != null -> true  // Save if credit limit info
                 newBalance != BigDecimal.ZERO -> true  // Save non-zero balances
-                existingAccount != null -> true  // Save to update existing account or create new one
-                else -> true  // Create new account even with 0 balance (first time)
+                existingAccount != null -> true  // Save to update existing account
+                else -> false
             }
 
             if (shouldSaveBalance) {
@@ -1353,10 +1362,9 @@ private suspend fun processBalanceUpdate(
 }
 
 private suspend fun processUnrecognizedSms(sms: SmsMessage) {
-    val upperSender = sms.sender.uppercase()
-    if (upperSender.endsWith("-T") || upperSender.endsWith("-S")) {
+    if (isPotentialFinancialProvider(sms)) {
         try {
-            if (!SmsFilter.isTransactionMessage(sms.body)) {
+            if (!isPotentialTransactionSms(sms.body)) {
                 Log.d(TAG, "Skipping non-transaction unrecognized SMS from: ${sms.sender}")
                 return
             }
@@ -1377,6 +1385,36 @@ private suspend fun processUnrecognizedSms(sms: SmsMessage) {
             Log.e(TAG, "Error storing unrecognized SMS: ${e.message}")
         }
     }
+}
+
+private fun isPotentialFinancialProvider(sms: SmsMessage): Boolean {
+    val upperSender = sms.sender.uppercase()
+    return upperSender.endsWith("-T") ||
+        upperSender.endsWith("-S") ||
+        isBancolombiaSms(sms)
+}
+
+private fun isBancolombiaSms(sms: SmsMessage): Boolean {
+    val sender = sms.sender.trim()
+    val numericSender = sender.isNotEmpty() && sender.all { it.isDigit() }
+    return sender in setOf("87400", "85540", "85784") ||
+        (numericSender && sms.body.contains("Bancolombia", ignoreCase = true))
+}
+
+private fun isPotentialTransactionSms(body: String): Boolean {
+    return SmsFilter.isTransactionMessage(body) || isBancolombiaTransactionSms(body)
+}
+
+private fun isBancolombiaTransactionSms(body: String): Boolean {
+    val lower = body.lowercase()
+    return lower.contains("bancolombia") && listOf(
+        "compraste",
+        "pagaste",
+        "transferiste",
+        "recibiste",
+        "consignacion",
+        "consignación"
+    ).any { lower.contains(it) }
 }
 
 private suspend fun readSmsMessages(forceResync: Boolean = false): List<SmsMessage> {

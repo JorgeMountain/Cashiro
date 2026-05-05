@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -63,6 +64,9 @@ constructor(@ApplicationContext private val context: Context) {
         val SCAN_NEW_TRANSACTIONS_ENABLED = booleanPreferencesKey("scan_new_transactions_enabled")
         val SCAN_NEW_TRANSACTIONS_ALERT_TIME = longPreferencesKey("scan_new_transactions_alert_time")
         val UPCOMING_NOTIFICATIONS_ENABLED = booleanPreferencesKey("upcoming_notifications_enabled")
+        val SPENDING_PLAN_NOTIFICATIONS_ENABLED = booleanPreferencesKey("spending_plan_notifications_enabled")
+        val SPENDING_PLAN_ALERT_MARKERS = stringSetPreferencesKey("spending_plan_alert_markers")
+        val HANDLED_SPENDING_PLAN_ROLLOVERS = stringSetPreferencesKey("handled_spending_plan_rollovers")
         val DISABLED_SUBSCRIPTION_NOTIFICATION_IDS = androidx.datastore.preferences.core.stringSetPreferencesKey("disabled_subscription_notification_ids")
         val TEST_NOTIFICATION_ALERTS_ENABLED = booleanPreferencesKey("test_notification_alerts_enabled")
         val SHOW_BANNER_IMAGE = booleanPreferencesKey("show_banner_image")
@@ -96,7 +100,7 @@ constructor(@ApplicationContext private val context: Context) {
                 smsScanAllTime = preferences[PreferencesKeys.SMS_SCAN_ALL_TIME]
                     ?: true,
                 baseCurrency = preferences[PreferencesKeys.BASE_CURRENCY]
-                    ?: "INR",
+                    ?: "COP",
                 isAmoledMode = preferences[PreferencesKeys.IS_AMOLED_MODE] ?: false,
                 userName = preferences[PreferencesKeys.USER_NAME] ?: "User",
                 profileImageUri = preferences[PreferencesKeys.PROFILE_IMAGE_URI],
@@ -149,8 +153,23 @@ constructor(@ApplicationContext private val context: Context) {
 
     val baseCurrency: Flow<String> =
         context.dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.BASE_CURRENCY] ?: "INR"
+            preferences[PreferencesKeys.BASE_CURRENCY] ?: "COP"
         }
+
+    val handledSpendingPlanRollovers: Flow<Set<Long>> =
+        context.dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.HANDLED_SPENDING_PLAN_ROLLOVERS]
+                .orEmpty()
+                .mapNotNull { it.toLongOrNull() }
+                .toSet()
+        }
+
+    suspend fun markSpendingPlanRolloverHandled(budgetId: Long) {
+        context.dataStore.edit { preferences ->
+            val current = preferences[PreferencesKeys.HANDLED_SPENDING_PLAN_ROLLOVERS].orEmpty()
+            preferences[PreferencesKeys.HANDLED_SPENDING_PLAN_ROLLOVERS] = current + budgetId.toString()
+        }
+    }
 
     suspend fun updateBaseCurrency(currency: String) {
         context.dataStore.edit { preferences ->
@@ -528,6 +547,34 @@ constructor(@ApplicationContext private val context: Context) {
         }
     }
 
+    val spendingPlanNotificationsEnabled: Flow<Boolean> =
+        context.dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.SPENDING_PLAN_NOTIFICATIONS_ENABLED] ?: true
+        }
+
+    suspend fun setSpendingPlanNotificationsEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SPENDING_PLAN_NOTIFICATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun getSpendingPlanAlertMarkers(dateKey: String): Set<String> {
+        return context.dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.SPENDING_PLAN_ALERT_MARKERS]
+                ?.filter { it.contains(":$dateKey:") }
+                ?.toSet()
+                ?: emptySet()
+        }.first()
+    }
+
+    suspend fun markSpendingPlanAlerts(dateKey: String, markers: Set<String>) {
+        context.dataStore.edit { preferences ->
+            val current = preferences[PreferencesKeys.SPENDING_PLAN_ALERT_MARKERS] ?: emptySet()
+            val todayMarkers = current.filter { it.contains(":$dateKey:") }.toSet()
+            preferences[PreferencesKeys.SPENDING_PLAN_ALERT_MARKERS] = todayMarkers + markers
+        }
+    }
+
     val disabledSubscriptionNotificationIds: Flow<Set<String>> =
         context.dataStore.data.map { preferences ->
             preferences[PreferencesKeys.DISABLED_SUBSCRIPTION_NOTIFICATION_IDS] ?: emptySet()
@@ -643,7 +690,7 @@ data class UserPreferences(
         val hasShownScanTutorial: Boolean = false,
         val smsScanMonths: Int = 3, // Default to 3 months
         val smsScanAllTime: Boolean = true,
-        val baseCurrency: String = "INR", // Default to INR
+        val baseCurrency: String = "COP", // Default to COP for Colombia
         val isAmoledMode: Boolean = false,
         val userName: String = "User",
         val profileImageUri: String? = null,

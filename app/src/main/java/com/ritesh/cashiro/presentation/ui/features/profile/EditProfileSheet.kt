@@ -32,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -50,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.ritesh.cashiro.R
 import com.ritesh.cashiro.presentation.ui.components.ColorPickerContent
-import com.ritesh.cashiro.presentation.ui.icons.Camera
 import com.ritesh.cashiro.presentation.ui.icons.CloseCircle
 import com.ritesh.cashiro.presentation.ui.icons.Edit2
 import com.ritesh.cashiro.presentation.ui.icons.GalleryExport
@@ -132,16 +132,11 @@ fun EditProfileSheet(
                 }
             )
 
-            // Profile Image Selection
             Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
-                PresetAvatarSelection(
-                    selectedUri = state.editedProfileImageUri,
-                    onSelect = onProfileImageChange
-                )
-
-                Spacer(Modifier.height(Spacing.md))
-
+                ProfileMediaSectionTitle("Avatar")
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Padding.content),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -159,10 +154,10 @@ fun EditProfileSheet(
                     ) {
                         Icon(Iconax.GalleryExport, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Gallery")
+                        Text("Upload Photo")
                     }
 
-                    Button(
+                    OutlinedButton(
                         onClick = { onProfileImageChange(null) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(
@@ -170,23 +165,56 @@ fun EditProfileSheet(
                             topEnd = 16.dp,
                             bottomEnd = 16.dp,
                             bottomStart = 4.dp
-                        ),
-                        colors = ButtonDefaults.filledTonalButtonColors()
+                        )
                     ) {
                         Icon(Iconax.CloseCircle, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Clear")
+                        Text("Default")
                     }
                 }
-                Button(
-                    onClick = { bannerImageLauncher.launch("image/*") },
+
+                ProfileMediaSectionTitle("Preset avatars")
+                PresetAvatarSelection(
+                    selectedUri = state.editedProfileImageUri,
+                    onSelect = onProfileImageChange
+                )
+
+                ProfileMediaSectionTitle("Banner")
+
+                Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Padding.content),
-                    shapes = ButtonDefaults.shapes(),
-                    colors = ButtonDefaults.filledTonalButtonColors()
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(Iconax.Camera, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Change Banner")
+                    Button(
+                        onClick = { bannerImageLauncher.launch("image/*") },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 4.dp,
+                            bottomEnd = 4.dp,
+                            bottomStart = 16.dp
+                        ),
+                        colors = ButtonDefaults.filledTonalButtonColors()
+                    ) {
+                        Icon(Iconax.GalleryExport, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Upload Banner")
+                    }
+
+                    OutlinedButton(
+                        onClick = { onBannerImageChange(null) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(
+                            topStart = 4.dp,
+                            topEnd = 16.dp,
+                            bottomEnd = 16.dp,
+                            bottomStart = 4.dp
+                        )
+                    ) {
+                        Icon(Iconax.CloseCircle, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Default")
+                    }
                 }
             }
 
@@ -241,6 +269,17 @@ fun EditProfileSheet(
             }
         }
     }
+}
+
+@Composable
+private fun ProfileMediaSectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Padding.content)
+    )
 }
 
 @Composable

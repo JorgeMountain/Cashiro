@@ -14,6 +14,9 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.ritesh.cashiro.data.currency.CurrencyConversionService
+import com.ritesh.cashiro.data.database.entity.BudgetEntity
+import com.ritesh.cashiro.data.database.entity.BudgetTrackType
+import com.ritesh.cashiro.data.database.entity.BudgetType
 import com.ritesh.cashiro.data.database.entity.TransactionEntity
 import com.ritesh.cashiro.data.database.entity.TransactionType
 import com.ritesh.cashiro.data.manager.InAppReviewManager
@@ -109,8 +112,15 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "INR")
 
     init {
+        cleanEmptyInferredAccounts()
         loadHomeData()
         loadUserData()
+    }
+
+    private fun cleanEmptyInferredAccounts() {
+        viewModelScope.launch {
+            accountBalanceRepository.deleteEmptyInferredAccounts()
+        }
     }
 
     private fun loadUserData() {
@@ -369,12 +379,100 @@ class HomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            val yearMonth = YearMonth.now()
+            combine(
+                accountBalanceRepository.getAllLatestBalances(),
+                budgetRepository.getBudgetsWithSpendingForMonth(yearMonth.year, yearMonth.monthValue),
+                subscriptionRepository.getUpcomingSubscriptions(daysAhead = 30),
+                baseCurrency
+            ) { allBalances, budgets, upcomingSubscriptions, targetCurrency ->
+                val hiddenAccounts =
+                    sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
+                val visibleBalances = allBalances.filter { account ->
+                    val key = "${account.bankName}_${account.accountLast4}"
+                    !hiddenAccounts.contains(key)
+                }
+                val regularAccounts = visibleBalances.filter { !it.isCreditCard && it.balance != BigDecimal.ZERO }
+                val creditCards = visibleBalances.filter { it.isCreditCard }
+
+                val accountCurrencies = visibleBalances.map { it.currency }.distinct()
+                val subscriptionCurrencies = upcomingSubscriptions.map { it.currency }.distinct()
+                val budgetCurrencies = budgets.map { it.budget.currency }.distinct()
+                val currenciesToRefresh = (accountCurrencies + subscriptionCurrencies + budgetCurrencies + targetCurrency)
+                    .distinct()
+                if (currenciesToRefresh.any { it != targetCurrency }) {
+                    currencyConversionService.refreshExchangeRatesForAccount(currenciesToRefresh)
+                }
+
+                val assetBalance = regularAccounts.sumOf { account ->
+                    convertAmountForHome(account.balance, account.currency, targetCurrency)
+                }
+                val liabilityBalance = creditCards.sumOf { card ->
+                    convertAmountForHome(card.balance, card.currency, targetCurrency)
+                }
+                val realBalance = assetBalance - liabilityBalance
+
+                val today = LocalDate.now()
+                val activeSpendingPlans = budgets.filter { budgetWithSpending ->
+                    val budget = budgetWithSpending.budget
+                    val start = budget.startDate.toLocalDate()
+                    val end = budget.endDate.toLocalDate()
+                    budget.budgetType == BudgetType.SPENDING_PLAN &&
+                        budget.isActive &&
+                        !today.isBefore(start) &&
+                        !today.isAfter(end)
+                }
+                val activeSavingsGoals = budgets.filter { budgetWithSpending ->
+                    val budget = budgetWithSpending.budget
+                    val start = budget.startDate.toLocalDate()
+                    val end = budget.endDate.toLocalDate()
+                    budget.budgetType == BudgetType.SAVINGS &&
+                        budget.isActive &&
+                        !today.isBefore(start) &&
+                        !today.isAfter(end)
+                }
+                val reservedPlans = activeSpendingPlans.sumOf { budgetWithSpending ->
+                    convertAmountForHome(
+                        budgetWithSpending.remaining.coerceAtLeast(BigDecimal.ZERO),
+                        budgetWithSpending.budget.currency,
+                        targetCurrency
+                    )
+                }
+                val reservedSavingsGoals = activeSavingsGoals.sumOf { budgetWithSpending ->
+                    convertAmountForHome(
+                        budgetWithSpending.remaining.coerceAtLeast(BigDecimal.ZERO),
+                        budgetWithSpending.budget.currency,
+                        targetCurrency
+                    )
+                }
+                val reservedSubscriptions = upcomingSubscriptions.sumOf { subscription ->
+                    convertAmountForHome(subscription.amount, subscription.currency, targetCurrency)
+                }
+                val realAvailable = realBalance - reservedPlans - reservedSavingsGoals - reservedSubscriptions
+
+                _uiState.update {
+                    it.copy(
+                        realAvailableMoney = realAvailable,
+                        realAvailableBalance = realBalance,
+                        realAvailableReservedPlans = reservedPlans,
+                        realAvailableReservedSavingsGoals = reservedSavingsGoals,
+                        realAvailableUpcomingSubscriptions = reservedSubscriptions,
+                        realAvailableSpendingPlanCount = activeSpendingPlans.size,
+                        realAvailableSavingsGoalCount = activeSavingsGoals.size,
+                        realAvailableSubscriptionCount = upcomingSubscriptions.size
+                    )
+                }
+            }.collectLatest { }
+        }
+
+        viewModelScope.launch {
             // Load active budgets for current month and react to currency changes
             val yearMonth = YearMonth.now()
             combine(
                 budgetRepository.getBudgetsWithSpendingForMonth(yearMonth.year, yearMonth.monthValue),
+                transactionRepository.getAllTransactions(),
                 baseCurrency
-            ) { budgets, targetCurrency ->
+            ) { budgets, transactions, targetCurrency ->
                 // Convert budgets to match the selected main currency for display
                 val convertedBudgets = budgets.map { budgetWithSpending ->
                     if (budgetWithSpending.budget.currency != targetCurrency) {
@@ -401,9 +499,27 @@ class HomeViewModel @Inject constructor(
                         budgetWithSpending
                     }
                 }
+
+                val today = LocalDate.now()
+                val activeSpendingPlan = convertedBudgets
+                    .filter { it.budget.budgetType == BudgetType.SPENDING_PLAN }
+                    .filter {
+                        val start = it.budget.startDate.toLocalDate()
+                        val end = it.budget.endDate.toLocalDate()
+                        !today.isBefore(start) && !today.isAfter(end)
+                    }
+                    .maxByOrNull { it.budget.updatedAt }
+
+                val planTransactions = activeSpendingPlan?.let { plan ->
+                    filterTransactionsForBudget(plan.budget, transactions, targetCurrency)
+                } ?: emptyList()
                 
                 _uiState.update { 
-                    it.copy(activeBudgets = convertedBudgets)
+                    it.copy(
+                        activeBudgets = convertedBudgets,
+                        activeSpendingPlan = activeSpendingPlan,
+                        activeSpendingPlanTransactions = planTransactions
+                    )
                 }
             }.collectLatest { }
         }
@@ -511,6 +627,22 @@ class HomeViewModel @Inject constructor(
                     }
                 )
             }
+        }
+    }
+
+    private suspend fun convertAmountForHome(
+        amount: BigDecimal,
+        fromCurrency: String,
+        targetCurrency: String
+    ): BigDecimal {
+        return if (fromCurrency == targetCurrency) {
+            amount
+        } else {
+            currencyConversionService.convertAmount(
+                amount = amount,
+                fromCurrency = fromCurrency,
+                toCurrency = targetCurrency
+            ) ?: amount
         }
     }
 
@@ -789,6 +921,49 @@ class HomeViewModel @Inject constructor(
             currentMonthTransfer = transferTotal,
             currentMonthInvestment = investmentTotal
         ) }
+    }
+
+    private suspend fun filterTransactionsForBudget(
+        budget: BudgetEntity,
+        allTransactions: List<TransactionEntity>,
+        targetCurrency: String
+    ): List<TransactionEntity> {
+        var filtered = allTransactions.filter { transaction ->
+            (transaction.dateTime.isAfter(budget.startDate) || transaction.dateTime.isEqual(budget.startDate)) &&
+                (transaction.dateTime.isBefore(budget.endDate) || transaction.dateTime.isEqual(budget.endDate))
+        }
+
+        filtered = if (budget.budgetType == BudgetType.EXPENSE || budget.budgetType == BudgetType.SPENDING_PLAN) {
+            filtered.filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT }
+        } else {
+            filtered.filter { it.transactionType == TransactionType.INCOME }
+        }
+
+        if (budget.trackType == BudgetTrackType.ADDED_ONLY) {
+            filtered = filtered.filter { it.smsBody.isNullOrBlank() }
+        }
+
+        if (budget.accountIds.isNotEmpty()) {
+            filtered = filtered.filter { transaction ->
+                budget.accountIds.any {
+                    it.contains(transaction.bankName ?: "") &&
+                        it.contains(transaction.accountNumber?.takeLast(4) ?: "")
+                }
+            }
+        }
+
+        return filtered.map { transaction ->
+            if (transaction.currency != targetCurrency) {
+                val convertedAmount = currencyConversionService.convertAmount(
+                    amount = transaction.amount,
+                    fromCurrency = transaction.currency,
+                    toCurrency = targetCurrency
+                )
+                transaction.copy(amount = convertedAmount ?: transaction.amount, currency = targetCurrency)
+            } else {
+                transaction
+            }
+        }
     }
 
     private suspend fun updateBreakdownForSelectedCurrency(
